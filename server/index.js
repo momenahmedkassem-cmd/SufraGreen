@@ -65,8 +65,9 @@ const ATTEMPT_WINDOW_MIN = 15;
 
 function clientIp(req) {
   if (CFG.trustProxy) {
-    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    if (fwd) return fwd;
+    // آخر عنوان في الهيدر هو اللي ضافه البروكسي؛ اللي قبله ممكن العميل يزوّره بنفسه
+    const parts = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1];
   }
   return req.socket.remoteAddress || 'unknown';
 }
