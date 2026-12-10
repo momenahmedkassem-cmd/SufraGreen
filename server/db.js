@@ -264,14 +264,32 @@ function audit(actor, action, entity, entityId) {
 }
 
 // أكواد متتالية بالشكل اللي التصميم بيستخدمه: F-101, L-001, REQ-501, DON-901
+// الرقم الجديد بيتحسب جوه قاعدة البيانات — السحب القديم كان بيقرأ كل الأكواد
+// في الذاكرة (٣٠ ألف صف = ٣٠ مللي في كل شحنة جديدة)
 function nextId(table, prefix, start, pad = 0) {
-  const rows = db.prepare(`SELECT id FROM ${table} WHERE id LIKE ?`).all(`${prefix}%`);
-  let max = start - 1;
-  for (const r of rows) {
-    const n = Number(String(r.id).slice(prefix.length));
-    if (Number.isFinite(n) && n > max) max = n;
+  const row = db.prepare(`SELECT COALESCE(MAX(CAST(substr(id, ?) AS INTEGER)), ?) AS m
+                          FROM ${table} WHERE id LIKE ?`)
+    .get(prefix.length + 1, start - 1, prefix + '%');
+  return `${prefix}${String(row.m + 1).padStart(pad, '0')}`;
+}
+
+// كل الكتابات المرتبطة بعملية واحدة في معاملة واحدة: أسرع بكتير (commit واحد)
+// وأمان أكتر (لو حاجة فشلت، مفيش نص عملية متسابة في الداتابيز)
+let txDepth = 0;
+function tx(fn) {
+  if (txDepth > 0) return fn();
+  db.exec('BEGIN IMMEDIATE');
+  txDepth++;
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    throw e;
+  } finally {
+    txDepth--;
   }
-  return `${prefix}${String(max + 1).padStart(pad, '0')}`;
 }
 
 function uniqueCode() {
@@ -293,4 +311,4 @@ function notify(audience, refId, kind, title, body, donationId) {
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode };
+module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx };

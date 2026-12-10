@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const zlib = require('node:zlib');
-const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode } = require('./db');
+const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx } = require('./db');
 const { seed, seedIfEmpty, ensureMasterAdmin, displayDate, hashPassword, syncAdminPassword, MASTER_EMAIL, MASTER_CODE, PLACEHOLDER_PASS } = require('./seed');
 
 const PORT = Number(process.env.PORT || 3000);
@@ -508,14 +508,19 @@ function impactFor(fighterId) {
   };
 }
 
-function bootstrapPayload(session) {
+function fightersOut(session) {
   const reveal = revealCodesFor(session);
-  const signedIn = !!session;
-  const fighters = db.prepare('SELECT * FROM fighters ORDER BY created_at ASC').all().map((f) => {
+  return db.prepare('SELECT * FROM fighters ORDER BY created_at ASC').all().map((f) => {
     const o = fighterOut(f);
     if (!reveal && !(session && session.role === 'fighter' && session.ref_id === f.id)) o.code = maskCode(o.code);
     return o;
   });
+}
+
+function bootstrapPayload(session) {
+  const reveal = revealCodesFor(session);
+  const signedIn = !!session;
+  const fighters = fightersOut(session);
   const leaders = db.prepare("SELECT * FROM leaders WHERE status = 'approved' ORDER BY is_master DESC, created_at ASC").all().map((l) => {
     const o = leaderOut(l);
     // أكواد الجمعيات لازم تبان للمطبخ عشان يبعت لها، وبتبان للجمعيات وبس للأدمن غير كده
@@ -742,18 +747,20 @@ async function api(req, res, url) {
     const useBy = new Date(useByMs).toISOString();
     const allergens = cleanTags(body.allergens, ALLERGENS);
     const dietary = cleanTags(body.dietary, DIETARY);
-    db.prepare(`INSERT INTO donations (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, use_by, allergens, dietary, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Pickup', ?, ?, ?, ?, ?)`)
-      .run(id, fighter.id, leader.id, stream, desc, weight, str(body.pickupLocation, 300), str(body.mapUrl, 500),
-        str(body.notes, 400) || 'Ready at main entrance', pin, body.safetyOk ? 1 : 0, useBy,
-        JSON.stringify(allergens), JSON.stringify(dietary), now);
-    db.prepare('UPDATE fighters SET total_kg = total_kg + ? WHERE id = ?').run(weight, fighter.id);
-    audit('fighter:' + fighter.id, 'donation.created', 'donation', id);
-    notify('leader', leader.id, 'shipment.new', 'New pickup request from ' + fighter.name,
-      desc + ' · ' + weight + ' kg · ' + (stream === 'fresh' ? 'Fresh surplus' : 'Organic scraps') +
-      (allergens.length ? ' · contains ' + allergens.join(', ') : '') + ' · use by ' + displayDate(useBy), id);
+    tx(() => {
+      db.prepare(`INSERT INTO donations (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, use_by, allergens, dietary, created_at)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Pickup', ?, ?, ?, ?, ?)`)
+        .run(id, fighter.id, leader.id, stream, desc, weight, str(body.pickupLocation, 300), str(body.mapUrl, 500),
+          str(body.notes, 400) || 'Ready at main entrance', pin, body.safetyOk ? 1 : 0, useBy,
+          JSON.stringify(allergens), JSON.stringify(dietary), now);
+      db.prepare('UPDATE fighters SET total_kg = total_kg + ? WHERE id = ?').run(weight, fighter.id);
+      audit('fighter:' + fighter.id, 'donation.created', 'donation', id);
+      notify('leader', leader.id, 'shipment.new', 'New pickup request from ' + fighter.name,
+        desc + ' · ' + weight + ' kg · ' + (stream === 'fresh' ? 'Fresh surplus' : 'Organic scraps') +
+        (allergens.length ? ' · contains ' + allergens.join(', ') : '') + ' · use by ' + displayDate(useBy), id);
+    });
     const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
-    return json(res, 201, { ok: true, donation: donationOut(row), metrics: metrics(), fighters: bootstrapPayload(session).fighters });
+    return json(res, 201, { ok: true, donation: donationOut(row), metrics: metrics(), fighters: fightersOut(session) });
   }
 
   if (method === 'POST' && parts[0] === 'donations' && parts[2] === 'complete') {
@@ -785,10 +792,12 @@ async function api(req, res, url) {
       db.prepare('UPDATE donations SET proof_path = ? WHERE id = ?').run(file, id);
       audit(session.role + ':' + session.ref_id, 'donation.proof_uploaded', 'donation', id);
     }
-    db.prepare("UPDATE donations SET status = 'Completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), id);
-    audit(session.role + ':' + session.ref_id, 'donation.completed', 'donation', id);
-    notify('fighter', row.fighter_id, 'shipment.completed', 'Pickup completed · ' + row.weight_kg + ' kg rescued', row.items_desc + ' was collected by ' + row.leader_name + '.', id);
-    notify('leader', row.leader_id, 'shipment.completed', 'Handover confirmed', row.items_desc + ' from ' + row.fighter_name + ' is now counted in your impact.', id);
+    tx(() => {
+      db.prepare("UPDATE donations SET status = 'Completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+      audit(session.role + ':' + session.ref_id, 'donation.completed', 'donation', id);
+      notify('fighter', row.fighter_id, 'shipment.completed', 'Pickup completed · ' + row.weight_kg + ' kg rescued', row.items_desc + ' was collected by ' + row.leader_name + '.', id);
+      notify('leader', row.leader_id, 'shipment.completed', 'Handover confirmed', row.items_desc + ' from ' + row.fighter_name + ' is now counted in your impact.', id);
+    });
     const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
     return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
   }
@@ -845,16 +854,20 @@ async function api(req, res, url) {
     if (parts[2] === 'accept') {
       const eta = str(body.eta, 80);
       need(!!eta, 'Choose when the partner can collect.');
-      db.prepare("UPDATE donations SET status = 'Accepted', eta = ?, accepted_at = ? WHERE id = ?")
-        .run(eta, new Date().toISOString(), id);
-      audit(session.role + ':' + session.ref_id, 'donation.accepted', 'donation', id);
-      notify('fighter', row.fighter_id, 'shipment.accepted', 'Pickup accepted by ' + row.leader_name,
-        row.items_desc + ' · window ' + eta, id);
+      tx(() => {
+        db.prepare("UPDATE donations SET status = 'Accepted', eta = ?, accepted_at = ? WHERE id = ?")
+          .run(eta, new Date().toISOString(), id);
+        audit(session.role + ':' + session.ref_id, 'donation.accepted', 'donation', id);
+        notify('fighter', row.fighter_id, 'shipment.accepted', 'Pickup accepted by ' + row.leader_name,
+          row.items_desc + ' · window ' + eta, id);
+      });
     } else {
       const reason = str(body.reason, 200) || 'No capacity for this pickup';
-      db.prepare("UPDATE donations SET status = 'Declined', decline_reason = ? WHERE id = ?").run(reason, id);
-      audit(session.role + ':' + session.ref_id, 'donation.declined', 'donation', id);
-      notify('fighter', row.fighter_id, 'shipment.declined', 'Pickup declined by ' + row.leader_name, reason, id);
+      tx(() => {
+        db.prepare("UPDATE donations SET status = 'Declined', decline_reason = ? WHERE id = ?").run(reason, id);
+        audit(session.role + ':' + session.ref_id, 'donation.declined', 'donation', id);
+        notify('fighter', row.fighter_id, 'shipment.declined', 'Pickup declined by ' + row.leader_name, reason, id);
+      });
     }
     const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
     return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
