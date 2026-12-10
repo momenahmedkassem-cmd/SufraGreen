@@ -1,6 +1,6 @@
 {
   "name": "sufragreen-live",
-  "version": "1.18.1",
+  "version": "1.18.2",
   "private": true,
   "description": "SufraGreen — food-rescue platform for commercial kitchens (restaurants, hotels, bakeries, catering)",
   "main": "server/index.js",
@@ -16,7 +16,7 @@
     "admin:list": "node --no-warnings server/admin.js list",
     "backup": "node --no-warnings server/backup.js",
     "restore": "node --no-warnings server/backup.js --restore",
-    "healthcheck": "node --no-warnings -e \"fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>r.json()).then(j=>{console.log(JSON.stringify(j,null,2));process.exit(j.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})\"",
+    "healthcheck": "node --no-warnings server/healthcheck.js",
     "wipe": "node --no-warnings server/admin.js wipe"
   },
   "dependencies": {}
