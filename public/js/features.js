@@ -538,6 +538,66 @@
     root.appendChild(wrap);
   }
 
+  /* ---------- 6.6.6) شركاء مش بيردّوا: مين سايب الطلبات مركونة ---------- */
+  function addPartnerResponsePanel() {
+    var root = document.getElementById('mainWorkspace');
+    if (!root || document.getElementById('sgPartnerResponse')) return;
+    var now = Date.now();
+    var WEEK = 7 * 24 * 36e5;
+    var by = {};
+    (state.donations || []).forEach(function (d) {
+      var key = d.leaderCode || d.leaderName || '-';
+      var p = by[key];
+      if (!p) {
+        p = by[key] = { name: d.leaderName || '-', code: d.leaderCode || '', waiting: 0, oldestH: 0, declined: 0, accepted: 0, done: 0 };
+      }
+      var t = d.createdAtIso ? new Date(d.createdAtIso).getTime() : 0;
+      if (d.status === 'Pending Pickup' && !d.expired) {
+        p.waiting += 1;
+        if (t) p.oldestH = Math.max(p.oldestH, Math.round((now - t) / 36e5));
+      }
+      if (t && now - t <= WEEK) {
+        if (d.status === 'Declined') p.declined += 1;
+        else if (d.status === 'Accepted') p.accepted += 1;
+        else if (d.status === 'Completed') p.done += 1;
+      }
+    });
+    var list = Object.keys(by).map(function (k) { return by[k]; })
+      .filter(function (p) { return p.oldestH >= 1 || p.declined >= 2; })
+      .sort(function (a, b) { return (b.oldestH - a.oldestH) || (b.declined - a.declined); });
+
+    function chip(p) {
+      if (p.oldestH >= 3) return '<span class="px-2 py-0.5 rounded-lg bg-red-50 border border-red-200 text-[10px] font-bold text-red-800">not answering</span>';
+      if (p.declined >= 2 && p.declined > p.accepted + p.done) return '<span class="px-2 py-0.5 rounded-lg bg-red-50 border border-red-200 text-[10px] font-bold text-red-800">declining a lot</span>';
+      return '<span class="px-2 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[10px] font-bold text-amber-900">slow to answer</span>';
+    }
+
+    var rows = list.map(function (p) {
+      return '<div class="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-stone-100 last:border-0">' +
+        '<div class="min-w-0">' +
+          '<div class="text-xs font-bold text-stone-900 truncate">' + esc(p.name) +
+          (p.code ? ' <span class="font-mono text-[10px] text-stone-500">#' + esc(p.code) + '</span>' : '') + '</div>' +
+          '<div class="text-[11px] text-stone-500 flex flex-wrap items-center gap-x-2">' +
+            '<span>Waiting now </span><b class="text-stone-700">' + p.waiting + '</b>' +
+            '<span class="text-stone-300">•</span>' +
+            '<span>Oldest wait </span><b class="text-stone-700">' + (p.oldestH ? p.oldestH + 'h' : '-') + '</b>' +
+            '<span class="text-stone-300">•</span>' +
+            '<span>Declined (7d) </span><b class="text-stone-700">' + p.declined + '</b>' +
+            '<span class="text-stone-300">•</span>' +
+            '<span>Accepted (7d) </span><b class="text-stone-700">' + (p.accepted + p.done) + '</b>' +
+          '</div>' +
+        '</div>' + chip(p) + '</div>';
+    }).join('');
+
+    var wrap = document.createElement('div');
+    wrap.id = 'sgPartnerResponse';
+    wrap.className = 'bg-white p-5 rounded-2xl border border-stone-200 space-y-3';
+    wrap.innerHTML = '<div><h3 class="text-sm font-extrabold text-stone-900">Partners not answering</h3>' +
+      '<p class="text-[11px] text-stone-500">Which partner is sitting on requests. Call them before the food expires, or suspend them from the partner list.</p></div>' +
+      (rows ? '<div>' + rows + '</div>' : '<div class="text-xs text-stone-500">Every partner is answering on time.</div>');
+    root.appendChild(wrap);
+  }
+
   /* ---------- 6.7) أمان الحساب: تغيير كلمة السر وتسجيل الخروج من كل الأجهزة ---------- */
   function addSecurityPanel() {
     var root = document.getElementById('mainWorkspace');
@@ -1081,7 +1141,7 @@
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();
       emptyState();
       if (mode === 'admin' && state.isMasterLoggedIn) fixAdminCode();
-      if (mode === 'admin' && state.isMasterLoggedIn) { addAdminTeam(); addPartnerPanel(); addSecurityPanel(); addActivityPanel(); addStalePanel(); }
+      if (mode === 'admin' && state.isMasterLoggedIn) { addAdminTeam(); addPartnerPanel(); addSecurityPanel(); addActivityPanel(); addStalePanel(); addPartnerResponsePanel(); }
       injectThreadButtons(root);
       if (mode === 'leader' && state.leaderSubView === 'requests') injectThreadButtons(root);
     }

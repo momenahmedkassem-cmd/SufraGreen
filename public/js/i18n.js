@@ -273,6 +273,16 @@
     'Nothing waiting. New shipments from kitchens will appear here.': 'مفيش حاجة مستنية. شحنات جديدة من المطابخ هتظهر هنا.',
     'Run sheet': 'ورقة المشوار',
     'Shipments waiting over 3 hours': 'شحنات مستنية أكتر من ٣ ساعات',
+    'Partners not answering': 'شركاء مش بيردّوا',
+    'Which partner is sitting on requests. Call them before the food expires, or suspend them from the partner list.': 'مين الشريك اللي سايب الطلبات مركونة. كلّمه قبل ما الأكل يبوظ، أو أوقفه من لستة الشركاء.',
+    'Every partner is answering on time.': 'كل الشركاء بيردّوا في وقتهم.',
+    'not answering': 'مش بيرد',
+    'declining a lot': 'بيرفض كتير',
+    'slow to answer': 'بطيء في الرد',
+    'Waiting now': 'مستني دلوقتي',
+    'Oldest wait': 'أقدم انتظار',
+    'Declined (7d)': 'رفض (٧ أيام)',
+    'Accepted (7d)': 'قبل (٧ أيام)',
     'No partner has answered these yet. Call the partner or reassign before the food goes to waste.': 'مفيش جمعية ردت على دي لسه. كلّم الجمعية أو وزّعها على غيرها قبل ما الأكل يبوظ.',
     'Nothing waiting over 3 hours.': 'مفيش شحنة مستنية أكتر من ٣ ساعات.'
   };
