@@ -90,8 +90,16 @@ function doBackup() {
 
 // ---------- restore ----------
 function doRestore(dirArg) {
-  const dir = path.resolve(String(dirArg));
-  const srcDb = path.join(dir, 'sufragreen.db');
+  const target = path.resolve(String(dirArg));
+  const stat = fs.existsSync(target) ? fs.statSync(target) : null;
+  if (!stat) {
+    console.error(`\n  ✗ Nothing at ${target}\n`);
+    process.exit(1);
+  }
+  // النسخة اليومية التلقائية ملف .db لوحده؛ النسخة اليدوية مجلد فيه db + صور
+  const singleFile = stat.isFile();
+  const dir = singleFile ? path.dirname(target) : target;
+  const srcDb = singleFile ? target : path.join(dir, 'sufragreen.db');
   if (!fs.existsSync(srcDb)) {
     console.error(`\n  ✗ No sufragreen.db in ${dir}\n`);
     process.exit(1);
@@ -120,27 +128,54 @@ function doRestore(dirArg) {
   db.close();
   for (const f of [DB_FILE, DB_FILE + '-wal', DB_FILE + '-shm']) if (fs.existsSync(f)) fs.rmSync(f);
   fs.copyFileSync(srcDb, DB_FILE);
-  fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
-  copyDir(path.join(dir, 'uploads'), UPLOAD_DIR);
-  console.log(`\n  ✓ Restored from ${dir}`);
+  if (singleFile) {
+    console.log('  Photos: left as they are (a single-file backup holds the database only).');
+  } else {
+    fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
+    copyDir(path.join(dir, 'uploads'), UPLOAD_DIR);
+  }
+  console.log(`\n  ✓ Restored from ${srcDb}`);
   console.log(`    Uploads: ${fs.existsSync(UPLOAD_DIR) ? fs.readdirSync(UPLOAD_DIR).length : 0} files`);
   console.log(`    Restart the server to pick it up.\n`);
 }
 
 // ---------- list / prune ----------
 function doList() {
-  if (!fs.existsSync(BACKUP_ROOT)) return console.log('\n  No backups yet. Run: npm run backup\n');
-  const rows = fs.readdirSync(BACKUP_ROOT).filter((n) => fs.statSync(path.join(BACKUP_ROOT, n)).isDirectory()).sort();
-  if (!rows.length) return console.log('\n  No backups yet. Run: npm run backup\n');
-  console.log('');
-  for (const r of rows) {
-    const mf = path.join(BACKUP_ROOT, r, 'manifest.json');
-    let note = '';
-    if (fs.existsSync(mf)) {
-      const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
-      note = `${m.counts.shipments} shipments · ${m.counts.kitchens} kitchens · ${m.uploadFiles} files`;
+  const dirs = fs.existsSync(BACKUP_ROOT)
+    ? fs.readdirSync(BACKUP_ROOT).filter((n) => fs.statSync(path.join(BACKUP_ROOT, n)).isDirectory()).sort()
+    : [];
+  // النسخ اليومية التلقائية بتتحفظ في data/backups كملفات .db
+  const autoDir = path.join(DATA_DIR, 'backups');
+  const autos = fs.existsSync(autoDir)
+    ? fs.readdirSync(autoDir).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort()
+    : [];
+  if (!dirs.length && !autos.length) return console.log('\n  No backups yet. Run: npm run backup\n');
+  if (dirs.length) {
+    console.log('\n  Manual backups (database + photos):');
+    for (const r of dirs) {
+      const mf = path.join(BACKUP_ROOT, r, 'manifest.json');
+      let note = '';
+      if (fs.existsSync(mf)) {
+        const m = JSON.parse(fs.readFileSync(mf, 'utf8'));
+        note = `${m.counts.shipments} shipments · ${m.counts.kitchens} kitchens · ${m.uploadFiles} files`;
+      }
+      console.log(`  ${r}  ${note}`);
     }
-    console.log(`  ${r}  ${note}`);
+  }
+  if (autos.length) {
+    console.log('\n  Automatic daily backups (database only), restore with the file path:');
+    for (const f of autos) {
+      const full = path.join(autoDir, f);
+      let note = '';
+      try {
+        const p = new (require('node:sqlite').DatabaseSync)(full, { readOnly: true });
+        const c = p.prepare('SELECT COUNT(*) c FROM donations').get().c;
+        const k = p.prepare('SELECT COUNT(*) c FROM fighters').get().c;
+        p.close();
+        note = `${c} shipments · ${k} kitchens`;
+      } catch { note = 'unreadable'; }
+      console.log(`  ${f}  ${human(fs.statSync(full).size)}  ${note}`);
+    }
   }
   console.log('');
 }
