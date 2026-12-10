@@ -325,12 +325,8 @@
     }
   }
 
-  var _reset = window.resetDemoData;
-  window.resetDemoData = function () {
-    var msg = 'This deletes every kitchen, partner and shipment in the system and loads demo data instead.\n\nAre you sure?';
-    if (typeof window.confirm === 'function' && !window.confirm(msg)) return;
-    return _reset.apply(this, arguments);
-  };
+  // التصفير بقى بيسأل على باسورد الأدمن في bridge — مش محتاجين تأكيد تاني فوقه
+  // (الرسالة القديمة كانت بتقول "هيحمّل بيانات تجريبية" وده مش صحيح بعد التغيير)
 
   /* ---------- 6.6) حالة النظام الفاضي: مفيش مطابخ ولا شركاء ---------- */
   function emptyState() {
@@ -728,7 +724,7 @@
       .catch(function (err) { toast(err.message); });
   };
   window.sgDeleteSchedule = function (id) {
-    SG.api.api ? null : null;
+    if (typeof window.confirm === 'function' && !window.confirm('Remove this standing pickup? The daily automatic shipment stops.')) return;
     fetch('/api/schedules/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
       .then(function (p) { state.schedules = p.schedules || []; renderWorkspace(); toast('Standing pickup removed.'); })

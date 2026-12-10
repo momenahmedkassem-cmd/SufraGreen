@@ -341,7 +341,7 @@
       showToast('Sign in as Master Admin to reset the system.');
       return;
     }
-    var pass = window.prompt('This deletes every kitchen, partner, shipment and message, and starts the system over.\n\nType your admin password to confirm:');
+    var pass = window.prompt('Reset deletes every kitchen, partner, shipment and message for good, and leaves the system empty.\n\nType your admin password to confirm:');
     if (!pass) return;
     api.post('/admin/reset', { password: pass }).then(function (payload) {
       applyPayload(payload);
