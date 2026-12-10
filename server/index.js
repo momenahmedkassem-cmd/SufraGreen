@@ -826,13 +826,28 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, ...bootstrapPayload(session) });
   }
 
+  // تصفير النظام: بيمسح كل حاجة. عشان كده بيطلب باسورد الأدمن نفسه
+  // (زرار في الواجهة مش كفاية لمسح شغل سنة) وسجل التدقيق بيفضل موجود.
   if (method === 'POST' && p === 'admin/reset') {
     need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
-    db.exec('DELETE FROM shipment_messages; DELETE FROM sessions; DELETE FROM audit_log; DELETE FROM donations; DELETE FROM leader_requests; DELETE FROM leaders; DELETE FROM fighters;');
-    seed();
-    const first = db.prepare('SELECT * FROM fighters ORDER BY created_at ASC LIMIT 1').get();
-    setSession(req, res, 'fighter', first.id);
-    return json(res, 200, { ok: true, ...bootstrapPayload({ role: 'fighter', ref_id: first.id }) });
+    const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+    const body = await readBody(req);
+    const pass = typeof body.password === 'string' ? body.password : '';
+    need(!!me && verifyPassword(pass, me.password_hash), 'Type your admin password to confirm the reset.', 403);
+    const counts = {
+      kitchens: db.prepare('SELECT COUNT(*) c FROM fighters').get().c,
+      partners: db.prepare('SELECT COUNT(*) c FROM leaders').get().c,
+      shipments: db.prepare('SELECT COUNT(*) c FROM donations').get().c
+    };
+    tx(() => {
+      db.exec('DELETE FROM shipment_messages; DELETE FROM notifications; DELETE FROM donations; DELETE FROM leader_requests;');
+      db.exec("DELETE FROM sessions WHERE token <> '" + hashToken(parseCookies(req).sg_sid || '') + "'");
+      db.exec('DELETE FROM leaders; DELETE FROM fighters;');
+      if (process.env.SG_SEED_DEMO === '1') seed(); else ensureMasterAdmin();
+      audit('admin:' + session.ref_id, 'admin.reset', 'database', null);
+    });
+    console.log(`[reset] wiped ${JSON.stringify(counts)} by admin:${session.ref_id}`);
+    return json(res, 200, { ok: true, wiped: counts, ...bootstrapPayload(session) });
   }
 
   if (method === 'GET' && p === 'admin/audit') {

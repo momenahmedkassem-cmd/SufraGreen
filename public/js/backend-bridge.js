@@ -334,8 +334,16 @@
     });
   };
 
+  // التصفير بيمسح كل الشحنات والمطابخ والجمعيات — لازم باسورد الأدمن،
+  // ومش بنسأل حد غير الأدمن أصلًا
   window.resetDemoData = function () {
-    api.post('/admin/reset').then(function (payload) {
+    if (sessionRole !== 'admin') {
+      showToast('Sign in as Master Admin to reset the system.');
+      return;
+    }
+    var pass = window.prompt('This deletes every kitchen, partner, shipment and message, and starts the system over.\n\nType your admin password to confirm:');
+    if (!pass) return;
+    api.post('/admin/reset', { password: pass }).then(function (payload) {
       applyPayload(payload);
       var f = state.fighters.find(function (x) { return x.code === '48291'; }) || state.fighters[0];
       state.activeFighterCode = f ? f.code : '';
@@ -347,9 +355,9 @@
       state.appSubmitted = false;
       saveState();
       renderApp();
-      showToast('Demo reset!');
+      showToast('System reset. Everything starts empty.');
     }).catch(function (err) {
-      showToast(err.status === 403 ? 'Sign in as Master Admin to reset the demo.' : err.message);
+      showToast(err.status === 403 ? 'Wrong password — the reset was cancelled.' : err.message);
     });
   };
 
