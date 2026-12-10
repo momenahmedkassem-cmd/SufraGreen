@@ -1526,6 +1526,50 @@ function serveStatic(req, res, url) {
   });
 }
 
+// ---------- نسخ احتياطي تلقائي ----------
+// نسخة يومية جوه data/backups بتشيل آخر 7 نسخ. النسخة اليدوية (npm run backup)
+// لسه مهمة عشان تتحفظ بره السيرفر — النسخة التلقائية على نفس القرص.
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const BACKUP_HOURS = Math.max(1, Number(process.env.SG_BACKUP_HOURS || 24));
+const BACKUP_KEEP = Math.max(1, Number(process.env.SG_BACKUP_KEEP || 7));
+
+function runAutoBackup() {
+  try {
+    fs.mkdirSync(BACKUP_DIR, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+    const dest = path.join(BACKUP_DIR, 'sufragreen-' + stamp + '.db');
+    db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+    const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort();
+    for (const f of files.slice(0, Math.max(0, files.length - BACKUP_KEEP))) {
+      fs.rmSync(path.join(BACKUP_DIR, f), { force: true });
+    }
+    const size = fs.statSync(dest).size;
+    console.log(`[backup] ${dest} (${(size / 1048576).toFixed(1)} MB, keeping ${Math.min(files.length, BACKUP_KEEP)})`);
+    audit('system', 'backup.created', 'file', path.basename(dest));
+    return dest;
+  } catch (e) {
+    console.error('[backup] failed: ' + e.message);
+    audit('system', 'backup.failed', 'file', null);
+    return null;
+  }
+}
+
+function autoBackupDue() {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return true;
+    const newest = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort().pop();
+    if (!newest) return true;
+    const ageMs = Date.now() - fs.statSync(path.join(BACKUP_DIR, newest)).mtimeMs;
+    return ageMs > BACKUP_HOURS * 36e5;
+  } catch { return true; }
+}
+
+function startAutoBackups() {
+  const tick = () => { if (autoBackupDue()) runAutoBackup(); };
+  setTimeout(tick, 60e3).unref();
+  setInterval(tick, 36e5).unref();
+}
+
 const startedAt = Date.now();
 
 function healthPayload() {
@@ -1541,6 +1585,9 @@ function healthPayload() {
     databaseError: dbError,
     dataDirWritable: writable,
     adminPasswordIsPlaceholder: isPlaceholderPassword(),
+    backups: (() => {
+      try { return fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).length; } catch { return 0; }
+    })(),
     now: new Date().toISOString()
   };
 }
@@ -1607,6 +1654,7 @@ const inserted = seedIfEmpty();
 const pwState = syncAdminPassword();
 sweepSessions();
 setInterval(sweepSessions, 36e5).unref();
+startAutoBackups();
 
 let shuttingDown = false;
 function shutdown(signal) {
