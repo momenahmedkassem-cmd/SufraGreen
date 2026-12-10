@@ -1,0 +1,23 @@
+{
+  "name": "sufragreen-live",
+  "version": "1.13.4",
+  "private": true,
+  "description": "SufraGreen — food-rescue platform for commercial kitchens (restaurants, hotels, bakeries, catering)",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "start": "node --no-warnings server/index.js",
+    "seed": "node --no-warnings server/seed.js --force",
+    "reset": "node --no-warnings server/seed.js --reset",
+    "admin:create": "node --no-warnings server/admin.js create",
+    "admin:pass": "node --no-warnings server/admin.js pass",
+    "admin:list": "node --no-warnings server/admin.js list",
+    "backup": "node --no-warnings server/backup.js",
+    "restore": "node --no-warnings server/backup.js --restore",
+    "healthcheck": "node --no-warnings -e \"fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/api/health').then(r=>r.json()).then(j=>{console.log(JSON.stringify(j,null,2));process.exit(j.ok?0:1)}).catch(e=>{console.error(e.message);process.exit(1)})\"",
+    "wipe": "node --no-warnings server/admin.js wipe"
+  },
+  "dependencies": {}
+}

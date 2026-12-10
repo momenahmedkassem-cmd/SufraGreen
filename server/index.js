@@ -1,0 +1,1554 @@
+'use strict';
+// SufraGreen — سيرفر واحد بدون أي مكتبات خارجية (Node 22.5+)
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode } = require('./db');
+const { seed, seedIfEmpty, ensureMasterAdmin, displayDate, hashPassword, syncAdminPassword, MASTER_EMAIL, MASTER_CODE, PLACEHOLDER_PASS } = require('./seed');
+
+const PORT = Number(process.env.PORT || 3000);
+const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+const VERSION = require('../package.json').version;
+
+// ---------- إعدادات التشغيل (كلها من متغيرات بيئة — مشفرة في .env.example) ----------
+const CFG = {
+  sessionDays: Number(process.env.SG_SESSION_DAYS || 30),
+  sessionIdleDays: Number(process.env.SG_SESSION_IDLE_DAYS || 7),
+  trustProxy: process.env.SG_TRUST_PROXY === '1',
+  forceSecureCookie: process.env.SG_COOKIE_SECURE === '1',
+  rateLimitPerMin: Number(process.env.SG_RATE_LIMIT_PER_MIN || 300),
+  writeLimitPerHour: Number(process.env.SG_WRITE_LIMIT_PER_HOUR || 120),
+  maxLoginAttempts: Number(process.env.SG_MAX_LOGIN_ATTEMPTS || 10),
+  logLevel: String(process.env.SG_LOG_LEVEL || 'info').toLowerCase(),
+  publicUrl: process.env.SG_PUBLIC_URL || '',
+  // 0 (الافتراضي) = أكواد المطابخ والجمعيات متخفية عن الزوار، 1 = ظاهرة زي الأول
+  publicCodes: process.env.SG_PUBLIC_CODES === '1',
+  // توقيت المطابخ — الجدول الدائم بيتحسب بالتوقيت ده مش بتوقيت السيرفر (اللي بيبقى UTC على الاستضافة)
+  timezone: process.env.SG_TIMEZONE || 'Africa/Cairo'
+};
+const SESSION_DAYS = CFG.sessionDays;
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8'
+};
+
+const LABELS = { charity: 'Edible Meals', compost: 'Organic Compost', both: 'Meals + Compost' };
+
+// وسوم السلامة الغذائية اللي المطبخ بيعلّمها على الشحنة
+const ALLERGENS = ['nuts', 'dairy', 'gluten', 'eggs', 'fish', 'soy', 'sesame'];
+const DIETARY = ['halal', 'vegetarian', 'vegan'];
+const MAX_USE_BY_DAYS = 7;
+
+function parseTags(raw) {
+  if (!raw) return [];
+  try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []; }
+  catch { return String(raw).split(',').map((s) => s.trim()).filter(Boolean); }
+}
+function cleanTags(list, allowed) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const raw of list) {
+    const v = String(raw || '').toLowerCase().trim();
+    if (allowed.includes(v) && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+// ---------- حد لمحاولات الدخول (منع تخمين الأكواد) ----------
+const MAX_ATTEMPTS = Number(process.env.SG_MAX_LOGIN_ATTEMPTS || 10);
+const ATTEMPT_WINDOW_MIN = 15;
+
+function clientIp(req) {
+  if (CFG.trustProxy) {
+    const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (fwd) return fwd;
+  }
+  return req.socket.remoteAddress || 'unknown';
+}
+
+// كود المطبخ/الجمعية هو وسيلة الدخول، فمينفعش يبقى معروض لأي زائر على الصفحة
+function maskCode(code) {
+  if (!code) return code;
+  const c = String(code);
+  return c.slice(0, 2) + '•'.repeat(Math.max(0, c.length - 2));
+}
+function revealCodesFor(session) {
+  if (CFG.publicCodes) return true;
+  return !!session && session.role === 'admin';
+}
+
+// ---------- رؤوس أمان على كل رد ----------
+function securityHeaders(req) {
+  const h = {
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'geolocation=(self), camera=(self), microphone=()',
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "img-src 'self' data: blob:",
+      "style-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
+      "connect-src 'self'",
+      "frame-ancestors 'none'",
+      "base-uri 'none'",
+      "form-action 'self'"
+    ].join('; ')
+  };
+  if (isHttps(req)) h['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  return h;
+}
+
+function isHttps(req) {
+  if (req.socket && req.socket.encrypted) return true;
+  return CFG.trustProxy && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+}
+
+// ---------- منع الطلبات اللي جاية من موقع تاني (CSRF) ----------
+function sameOrigin(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true; // fetch من نفس الموقع أو curl مبيبعتش Origin
+  try {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    return new URL(origin).host === host;
+  } catch { return false; }
+}
+
+// ---------- حد عام للطلبات لكل IP في الدقيقة (حماية من الإغراق) ----------
+const rateBuckets = new Map();
+function overRateLimit(req) {
+  if (!CFG.rateLimitPerMin) return false;
+  const now = Date.now();
+  const ip = clientIp(req);
+  const b = rateBuckets.get(ip);
+  if (!b || now - b.start > 60e3) { rateBuckets.set(ip, { start: now, count: 1 }); return false; }
+  b.count += 1;
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (now - v.start > 120e3) rateBuckets.delete(k);
+  }
+  return b.count > CFG.rateLimitPerMin;
+}
+
+// ---------- حد للعمليات الكتابية لكل جلسة في الساعة ----------
+const writeBuckets = new Map();
+function overWriteLimit(key) {
+  if (!CFG.writeLimitPerHour) return false;
+  const now = Date.now();
+  const b = writeBuckets.get(key);
+  if (!b || now - b.start > 3600e3) { writeBuckets.set(key, { start: now, count: 1 }); return false; }
+  b.count += 1;
+  return b.count > CFG.writeLimitPerHour;
+}
+
+function tooManyAttempts(req, kind) {
+  const since = new Date(Date.now() - ATTEMPT_WINDOW_MIN * 60e3).toISOString();
+  const row = db.prepare('SELECT COUNT(*) c FROM auth_attempts WHERE ip = ? AND kind = ? AND created_at >= ?')
+    .get(clientIp(req), kind, since);
+  return row.c >= MAX_ATTEMPTS;
+}
+
+function recordFailure(req, kind) {
+  db.prepare('INSERT INTO auth_attempts (ip, kind, created_at) VALUES (?, ?, ?)').run(clientIp(req), kind, new Date().toISOString());
+}
+
+function clearAttempts(req, kind) {
+  db.prepare('DELETE FROM auth_attempts WHERE ip = ? AND kind = ?').run(clientIp(req), kind);
+}
+
+// ---------- sessions ----------
+function parseCookies(req) {
+  const out = {};
+  for (const part of String(req.headers.cookie || '').split(';')) {
+    const i = part.indexOf('=');
+    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return out;
+}
+// التوكن اللي في الكوكي مبيتخزنش في الداتابيز زي ما هو — بنخزن الهاش بس،
+// فلو حد قرأ ملف قاعدة البيانات مش هيقدر يستخدم جلسات حد.
+function hashToken(t) {
+  return crypto.createHash('sha256').update(String(t)).digest('hex');
+}
+
+function cookieAttrs(req, maxAge) {
+  const parts = ['Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${maxAge}`];
+  if (CFG.forceSecureCookie || isHttps(req)) parts.push('Secure');
+  return parts.join('; ');
+}
+
+function getSession(req) {
+  const token = parseCookies(req).sg_sid;
+  if (!token) return null;
+  const id = hashToken(token);
+  const row = db.prepare('SELECT * FROM sessions WHERE token = ?').get(id);
+  if (!row) return null;
+  const now = Date.now();
+  if (new Date(row.expires_at).getTime() < now) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(id);
+    return null;
+  }
+  const idleMs = Number(row.last_seen_at ? now - new Date(row.last_seen_at).getTime() : 0);
+  if (row.last_seen_at && idleMs > CFG.sessionIdleDays * 864e5) {
+    db.prepare('DELETE FROM sessions WHERE token = ?').run(id);
+    return null;
+  }
+  if (!row.last_seen_at || idleMs > 36e5) {
+    db.prepare('UPDATE sessions SET last_seen_at = ? WHERE token = ?').run(new Date(now).toISOString(), id);
+  }
+  return row;
+}
+
+function setSession(req, res, role, refId) {
+  const token = crypto.randomBytes(32).toString('hex');
+  const now = new Date();
+  const exp = new Date(now.getTime() + SESSION_DAYS * 864e5);
+  db.prepare('INSERT INTO sessions (token, role, ref_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(hashToken(token), role, refId || null, now.toISOString(), exp.toISOString(), now.toISOString());
+  res.setHeader('Set-Cookie', `sg_sid=${token}; ${cookieAttrs(req, SESSION_DAYS * 86400)}`);
+  return token;
+}
+
+function clearSession(req, res) {
+  const token = parseCookies(req).sg_sid;
+  if (token) db.prepare('DELETE FROM sessions WHERE token = ?').run(hashToken(token));
+  res.setHeader('Set-Cookie', `sg_sid=; ${cookieAttrs(req, 0)}`);
+}
+
+function clearSessionsFor(refId, exceptToken) {
+  const keep = exceptToken ? hashToken(exceptToken) : null;
+  if (keep) db.prepare('DELETE FROM sessions WHERE ref_id = ? AND token <> ?').run(refId, keep);
+  else db.prepare('DELETE FROM sessions WHERE ref_id = ?').run(refId);
+}
+
+// تنظيف الجلسات المنتهية — بيتنادى مع كل إقلاع وكل ساعة
+function sweepSessions() {
+  const now = new Date().toISOString();
+  const idleCut = new Date(Date.now() - CFG.sessionIdleDays * 864e5).toISOString();
+  db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
+  db.prepare('DELETE FROM sessions WHERE last_seen_at IS NOT NULL AND last_seen_at < ?').run(idleCut);
+  db.prepare('DELETE FROM auth_attempts WHERE created_at < ?').run(new Date(Date.now() - 2 * 864e5).toISOString());
+}
+
+// ---------- data shapers (أسماء الحقول زي ما التصميم بيستخدمها بالظبط) ----------
+function fighterOut(f) {
+  return {
+    id: f.id, code: f.code, category: f.category, name: f.name,
+    neighborhood: f.neighborhood, address: f.address, mapUrl: f.map_url,
+    totalDonatedKg: Math.round(f.total_kg)
+  };
+}
+function leaderOut(l, { withCode = true } = {}) {
+  return {
+    id: l.id, code: withCode ? l.code : null, name: l.name, org: l.org,
+    specialty: l.specialty, specialtyLabel: LABELS[l.specialty],
+    neighborhood: l.neighborhood, isMaster: !!l.is_master, status: l.status
+  };
+}
+function requestOut(r) {
+  return {
+    id: r.id, name: r.name, org: r.org, specialty: r.specialty,
+    specialtyLabel: LABELS[r.specialty], neighborhood: r.neighborhood, phone: r.phone
+  };
+}
+function donationOut(d) {
+  const useByMs = d.use_by ? new Date(d.use_by).getTime() : null;
+  return {
+    id: d.id,
+    fighterCode: d.fighter_code, fighterName: d.fighter_name, fighterCategory: d.fighter_category,
+    leaderCode: d.leader_code, leaderName: d.leader_name,
+    stream: d.stream, itemsDesc: d.items_desc, weightKg: d.weight_kg,
+    pickupLocation: d.pickup_location, mapUrl: d.map_url, notes: d.notes,
+    pin: d.pin, status: d.status, createdAt: displayDate(d.created_at), createdAtIso: d.created_at || null,
+    safetyOk: !!d.safety_ok, eta: d.eta || null, acceptedAt: d.accepted_at || null,
+    declineReason: d.decline_reason || null,
+    useBy: d.use_by || null,
+    useByLabel: d.use_by ? displayDate(d.use_by) : null,
+    hoursLeft: useByMs == null ? null : Math.round(((useByMs - Date.now()) / 36e5) * 10) / 10,
+    expired: useByMs != null && useByMs < Date.now() && d.status === 'Pending Pickup',
+    allergens: parseTags(d.allergens),
+    dietary: parseTags(d.dietary),
+    proof: d.proof_path ? '/api/donations/' + d.id + '/proof' : null
+  };
+}
+const DONATION_SELECT = `
+  SELECT d.*, f.code AS fighter_code, f.name AS fighter_name, f.category AS fighter_category,
+         l.code AS leader_code, l.name AS leader_name
+  FROM donations d
+  JOIN fighters f ON f.id = d.fighter_id
+  JOIN leaders  l ON l.id = d.leader_id`;
+
+function metrics() {
+  const m = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN stream = 'fresh'   AND status = 'Completed' THEN weight_kg END), 0) AS fresh,
+      COALESCE(SUM(CASE WHEN stream = 'spoiled' AND status = 'Completed' THEN weight_kg END), 0) AS compost
+    FROM donations WHERE status = 'Completed'`).get();
+  return {
+    mealsSaved: Math.round(m.fresh * 2.5),
+    compostKg: Math.round(m.compost),
+    co2Prevented: Math.round((m.fresh + m.compost) * 2.4)
+  };
+}
+
+function visibleDonations(session) {
+  if (!session) return [];
+  if (session.role === 'admin') return db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC LIMIT 200`).all().map(donationOut);
+  if (session.role === 'fighter') return db.prepare(`${DONATION_SELECT} WHERE d.fighter_id = ? ORDER BY d.created_at DESC`).all(session.ref_id).map(donationOut);
+  const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+  if (!me) return [];
+  if (me.is_master) return db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC LIMIT 200`).all().map(donationOut);
+  return db.prepare(`${DONATION_SELECT} WHERE d.leader_id = ? ORDER BY d.created_at DESC`).all(session.ref_id).map(donationOut);
+}
+
+// الجدول الدائم: كل يوم الساعة المحددة يتعمل شحنة تلقائيًا للمطبخ
+// الساعة واليوم في توقيت المكان اللي المطابخ فيه
+function zonedClock(date, tz) {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hour12: false, weekday: 'short'
+    }).formatToParts(date).reduce((acc, p) => (acc[p.type] = p.value, acc), {});
+    const days = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    return {
+      date: `${parts.year}-${parts.month}-${parts.day}`,
+      hour: Number(parts.hour) % 24,
+      minute: Number(parts.minute),
+      dow: days[parts.weekday]
+    };
+  } catch (e) {
+    return { date: date.toISOString().slice(0, 10), hour: date.getHours(), minute: date.getMinutes(), dow: date.getDay() };
+  }
+}
+
+function materializeSchedules() {
+  const now = new Date();
+  const clock = zonedClock(now, CFG.timezone);
+  const today = clock.date;
+  const dow = clock.dow;
+  const rows = db.prepare("SELECT * FROM schedules WHERE active = 1").all();
+  for (const s of rows) {
+    if (s.last_run === today) continue;
+    if (clock.hour < s.at_hour) continue;
+    const weekend = dow === 5 || dow === 6;
+    if (s.days === 'weekdays' && weekend) continue;
+    if (s.days === 'weekends' && !weekend) continue;
+    const fighter = db.prepare('SELECT * FROM fighters WHERE id = ?').get(s.fighter_id);
+    const leader = db.prepare("SELECT * FROM leaders WHERE id = ? AND status = 'approved'").get(s.leader_id);
+    if (!fighter || !leader) continue;
+    const id = nextId('donations', 'DON-', 901);
+    const pin = String(1000 + crypto.randomInt(9000));
+    db.prepare(`INSERT INTO donations (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, use_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Auto-created from your standing pickup', ?, 'Pending Pickup', 1, ?, ?)`)
+      .run(id, fighter.id, leader.id, s.stream, s.items_desc, s.weight_kg, fighter.address, fighter.map_url, pin,
+        new Date(now.getTime() + 12 * 36e5).toISOString(), now.toISOString());
+    db.prepare('UPDATE fighters SET total_kg = total_kg + ? WHERE id = ?').run(s.weight_kg, fighter.id);
+    db.prepare('UPDATE schedules SET last_run = ? WHERE id = ?').run(today, s.id);
+    notify('leader', leader.id, 'shipment.new', 'Standing pickup from ' + fighter.name,
+      s.items_desc + ' · ' + s.weight_kg + ' kg (automatic daily pickup)', id);
+    audit('schedule:' + s.id, 'donation.auto_created', 'donation', id);
+  }
+}
+
+// الشحنة اللي عدّى ميعاد "يُستهلك قبل" من غير رد بتتقفل تلقائيًا — مفيش أكل قديم بيدور في النظام
+function expireOverdue() {
+  const rows = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Pending Pickup' AND d.use_by IS NOT NULL AND d.use_by < ?`)
+    .all(new Date().toISOString());
+  for (const r of rows) {
+    db.prepare("UPDATE donations SET status = 'Expired' WHERE id = ?").run(r.id);
+    notify('fighter', r.fighter_id, 'shipment.expired', 'Offer expired · ' + r.items_desc,
+      'No partner answered before the use-by time, so the offer was closed automatically.', r.id);
+    notify('leader', r.leader_id, 'shipment.expired', 'Offer expired · ' + r.items_desc,
+      'It passed its use-by time before a pickup could be arranged.', r.id);
+    audit('system', 'donation.expired', 'donation', r.id);
+  }
+  return rows.length;
+}
+
+function schedulesFor(fighterId) {
+  return db.prepare(`SELECT s.*, l.code AS leader_code, l.name AS leader_name
+                     FROM schedules s JOIN leaders l ON l.id = s.leader_id
+                     WHERE s.fighter_id = ? ORDER BY s.created_at DESC`).all(fighterId).map((s) => ({
+    id: s.id, stream: s.stream, itemsDesc: s.items_desc, weightKg: s.weight_kg,
+    atHour: s.at_hour, days: s.days, active: !!s.active, lastRun: s.last_run,
+    leaderCode: s.leader_code, leaderName: s.leader_name
+  }));
+}
+
+function notificationsFor(session) {
+  let where = '', args = [];
+  if (session.role === 'fighter') { where = "audience = 'fighter' AND ref_id = ?"; args = [session.ref_id]; }
+  else if (session.role === 'leader') { where = "audience = 'leader' AND ref_id = ?"; args = [session.ref_id]; }
+  else { where = "audience = 'admin'"; }
+  const items = db.prepare(`SELECT * FROM notifications WHERE ${where} ORDER BY created_at DESC LIMIT 30`).all(...args)
+    .map((n) => ({ id: n.id, kind: n.kind, title: n.title, body: n.body, donationId: n.donation_id, read: !!n.read_at, createdAt: displayDate(n.created_at) }));
+  const unread = db.prepare(`SELECT COUNT(*) c FROM notifications WHERE ${where} AND read_at IS NULL`).get(...args).c;
+  return { items, unread };
+}
+
+// كام عرض قاعد مستني رد الشريك، وبقاله كام يوم ماردش على أي حاجة
+function waitingFor(leaderId) {
+  return db.prepare("SELECT COUNT(*) c FROM donations WHERE leader_id = ? AND status = 'Pending Pickup'").get(leaderId).c;
+}
+function silentDays(leaderId) {
+  const last = db.prepare(`SELECT MAX(COALESCE(accepted_at, completed_at, created_at)) t FROM donations
+                           WHERE leader_id = ? AND status IN ('Accepted','Declined','Completed')`).get(leaderId).t;
+  if (!last) return null;
+  return Math.floor((Date.now() - new Date(last).getTime()) / 864e5);
+}
+
+// ---------- سعة الشريك اليومية ----------
+function capacityFor(leaderId) {
+  const l = db.prepare('SELECT * FROM leaders WHERE id = ?').get(leaderId);
+  if (!l) return null;
+  const today = new Date().toISOString().slice(0, 10);
+  const row = db.prepare(`SELECT COALESCE(SUM(weight_kg), 0) kg FROM donations
+                          WHERE leader_id = ? AND status IN ('Pending Pickup','Accepted')
+                            AND substr(created_at, 1, 10) = ?`).get(leaderId, today);
+  const cap = Number(l.capacity_kg_day || 0);
+  const committed = Math.round(row.kg * 10) / 10;
+  return {
+    capacityKgDay: cap,
+    committedToday: committed,
+    remainingToday: cap > 0 ? Math.max(0, Math.round((cap - committed) * 10) / 10) : null,
+    note: l.capacity_note || null
+  };
+}
+
+// ---------- رسائل الشحنة ----------
+function canSeeDonation(session, row) {
+  return !!session && (session.role === 'admin'
+    || (session.role === 'fighter' && row.fighter_id === session.ref_id)
+    || (session.role === 'leader' && row.leader_id === session.ref_id));
+}
+
+function messagesFor(donationId, session) {
+  return db.prepare('SELECT * FROM shipment_messages WHERE donation_id = ? ORDER BY id ASC').all(donationId)
+    .map((m) => ({
+      id: m.id, authorName: m.author_name, authorRole: m.author_role,
+      mine: !!session && m.author_role === session.role && m.author_id === session.ref_id,
+      body: m.body, createdAt: displayDate(m.created_at)
+    }));
+}
+
+function impactFor(fighterId) {
+  const rows = db.prepare('SELECT * FROM donations WHERE fighter_id = ? ORDER BY created_at DESC').all(fighterId);
+  const done = rows.filter((r) => r.status === 'Completed');
+  const freshKg = done.filter((r) => r.stream === 'fresh').reduce((a, r) => a + r.weight_kg, 0);
+  const compostKg = done.filter((r) => r.stream === 'spoiled').reduce((a, r) => a + r.weight_kg, 0);
+  const byMonth = new Map();
+  for (const r of done) {
+    const m = String(r.created_at).slice(0, 7);
+    byMonth.set(m, (byMonth.get(m) || 0) + r.weight_kg);
+  }
+  const monthly = [...byMonth.entries()].sort().slice(-6).map(([month, kg]) => ({ month, kg: Math.round(kg) }));
+  return {
+    kgRescued: Math.round(freshKg + compostKg),
+    freshKg: Math.round(freshKg),
+    compostKg: Math.round(compostKg),
+    mealsSaved: Math.round(freshKg * 2.5),
+    co2Prevented: Math.round((freshKg + compostKg) * 2.4),
+    completed: done.length,
+    pending: rows.filter((r) => r.status === 'Pending Pickup').length,
+    accepted: rows.filter((r) => r.status === 'Accepted').length,
+    declined: rows.filter((r) => r.status === 'Declined').length,
+    monthly,
+    recent: done.slice(0, 6).map((r) => ({
+      id: r.id, itemsDesc: r.items_desc, weightKg: r.weight_kg, stream: r.stream, createdAt: displayDate(r.created_at),
+      proof: r.proof_path ? '/api/donations/' + r.id + '/proof' : null
+    }))
+  };
+}
+
+function bootstrapPayload(session) {
+  const reveal = revealCodesFor(session);
+  const signedIn = !!session;
+  const fighters = db.prepare('SELECT * FROM fighters ORDER BY created_at ASC').all().map((f) => {
+    const o = fighterOut(f);
+    if (!reveal && !(session && session.role === 'fighter' && session.ref_id === f.id)) o.code = maskCode(o.code);
+    return o;
+  });
+  const leaders = db.prepare("SELECT * FROM leaders WHERE status = 'approved' ORDER BY is_master DESC, created_at ASC").all().map((l) => {
+    const o = leaderOut(l);
+    // أكواد الجمعيات لازم تبان للمطبخ عشان يبعت لها، وبتبان للجمعيات وبس للأدمن غير كده
+    if (!reveal && !signedIn) o.code = maskCode(o.code);
+    return o;
+  });
+  const pending = db.prepare("SELECT * FROM leader_requests WHERE status = 'pending' ORDER BY created_at DESC").all().map(requestOut);
+  let me = null, isMasterLoggedIn = false, impact = null, admins = [];
+  if (session) {
+    if (session.role === 'fighter') {
+      const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(session.ref_id);
+      if (f) { me = { role: 'fighter', fighter: fighterOut(f) }; impact = impactFor(f.id); }
+    } else if (session.role === 'leader' || session.role === 'admin') {
+      const l = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+      if (l) {
+        me = { role: session.role === 'admin' ? 'admin' : 'leader', leader: leaderOut(l) };
+        isMasterLoggedIn = session.role === 'admin' || !!l.is_master;
+        if (l.is_admin) admins = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 ORDER BY created_at ASC').all()
+          .map((a) => ({ id: a.id, name: a.name, email: a.email, isMaster: !!a.is_master, createdAt: a.created_at }));
+      }
+    }
+  }
+  return {
+    session: me,
+    isMasterLoggedIn,
+    fighters,
+    leaders,
+    pendingLeaders: session && (session.role === 'admin') ? pending : pending.filter(() => false),
+    donations: visibleDonations(session),
+    notifications: session ? notificationsFor(session) : { items: [], unread: 0 },
+    metrics: metrics(),
+    impact,
+    warnings: session && session.role === 'admin' ? { adminPasswordIsPlaceholder: isPlaceholderPassword() } : null,
+    schedules: session && session.role === 'fighter' ? schedulesFor(session.ref_id) : [],
+    capacity: session && (session.role === 'leader' || session.role === 'admin') ? capacityFor(session.ref_id) : null,
+    admins
+  };
+}
+
+// ---------- helpers ----------
+function json(res, code, body) {
+  const buf = Buffer.from(JSON.stringify(body));
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+  res.end(buf);
+}
+function readBody(req, maxBytes = 128 * 1024) {
+  return new Promise((resolve, reject) => {
+    let size = 0, overflow = false;
+    const chunks = [];
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > maxBytes) { overflow = true; chunks.length = 0; return; }
+      chunks.push(c);
+    });
+    req.on('end', () => {
+      if (overflow) return reject(Object.assign(new Error('Payload too large'), { status: 413 }));
+      if (!chunks.length) return resolve({});
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { reject(Object.assign(new Error('Invalid JSON body'), { status: 400 })); }
+    });
+    req.on('error', reject);
+  });
+}
+const str = (v, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+const need = (cond, msg, status = 400) => { if (!cond) throw Object.assign(new Error(msg), { status }); };
+
+function verifyPassword(pw, stored) {
+  if (!stored) return false;
+  const [scheme, salt, hash] = stored.split('$');
+  if (scheme !== 'scrypt' || !salt || !hash) return false;
+  const test = crypto.scryptSync(pw, salt, 64).toString('hex');
+  const a = Buffer.from(hash, 'hex'), b = Buffer.from(test, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// ---------- routes ----------
+async function api(req, res, url) {
+  const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
+  const method = req.method;
+  const session = getSession(req);
+  const p = parts.join('/');
+
+  // الجلسة الحالية + كل بيانات الشاشة
+  if (method === 'GET' && p === 'bootstrap') {
+    materializeSchedules();
+    expireOverdue();
+    // الزائر الغريب مبياخدش جلسة: بيشوف البيانات العامة بس (المطابخ، الأرقام، صفحة الأثر)
+    // ولازم يدخل بكوده. الدخول التلقائي كان بيخلي أي حد يبقى "مطبخ" من غير كلمة سر.
+    return json(res, 200, bootstrapPayload(session));
+  }
+
+  if (method === 'POST' && p === 'auth/fighter') {
+    need(!tooManyAttempts(req, 'fighter'), 'Too many attempts. Try again in 15 minutes.', 429);
+    const body = await readBody(req);
+    const code = str(body.code, 10);
+    const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(code);
+    if (!f) { recordFailure(req, 'fighter'); need(false, 'Invalid Fighter code.', 404); }
+    clearAttempts(req, 'fighter');
+    setSession(req, res, 'fighter', f.id);
+    return json(res, 200, { ok: true, session: { role: 'fighter', fighter: fighterOut(f) }, ...bootstrapPayload({ role: 'fighter', ref_id: f.id }) });
+  }
+
+  if (method === 'POST' && p === 'auth/leader') {
+    need(!tooManyAttempts(req, 'leader'), 'Too many attempts. Try again in 15 minutes.', 429);
+    const body = await readBody(req);
+    const code = str(body.code, 10);
+    const l = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(code);
+    if (!l) { recordFailure(req, 'leader'); need(false, 'Invalid or unapproved Leader code.', 404); }
+    clearAttempts(req, 'leader');
+    const role = l.is_master ? 'admin' : 'leader';
+    setSession(req, res, role, l.id);
+    return json(res, 200, { ok: true, ...bootstrapPayload({ role, ref_id: l.id }) });
+  }
+
+  if (method === 'POST' && p === 'auth/admin') {
+    need(!tooManyAttempts(req, 'admin'), 'Too many attempts. Try again in 15 minutes.', 429);
+    const body = await readBody(req);
+    const email = str(body.email, 200).toLowerCase();
+    const pass = typeof body.password === 'string' ? body.password : '';
+    const l = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 AND lower(email) = ?').get(email);
+    if (!l || !verifyPassword(pass, l.password_hash)) { recordFailure(req, 'admin'); need(false, 'Invalid email or password.', 401); }
+    clearAttempts(req, 'admin');
+    setSession(req, res, 'admin', l.id);
+    audit('admin:' + l.id, 'admin.login', 'leader', l.id);
+    return json(res, 200, { ok: true, ...bootstrapPayload({ role: 'admin', ref_id: l.id }) });
+  }
+
+  if (method === 'POST' && p === 'auth/logout') {
+    clearSession(req, res);
+    return json(res, 200, { ok: true });
+  }
+
+  // تسجيل الخروج من كل الأجهزة التانية مع إبقاء الجلسة الحالية
+  if (method === 'POST' && p === 'auth/logout-all') {
+    need(!!session, 'Sign in first.', 401);
+    clearSessionsFor(session.ref_id, parseCookies(req).sg_sid);
+    audit(session.role + ':' + session.ref_id, 'auth.logout_all', 'session', session.ref_id);
+    return json(res, 200, { ok: true });
+  }
+
+  if (method === 'GET' && parts[0] === 'leaders' && parts[1] === 'lookup') {
+    const code = str(url.searchParams.get('code'), 10);
+    need(/^\d{5}$/.test(code), 'Enter a 5-digit Leader code.');
+    const l = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(code);
+    need(!!l, `Code #${code} not found.`, 404);
+    return json(res, 200, { leader: leaderOut(l), capacity: capacityFor(l.id) });
+  }
+
+  if (method === 'POST' && p === 'fighters') {
+    const body = await readBody(req);
+    const name = str(body.name, 120);
+    need(name, 'Fighter name is required.');
+    const category = ['restaurant', 'home', 'hotel'].includes(body.category) ? body.category : 'restaurant';
+    const id = nextId('fighters', 'F-', 101);
+    const code = uniqueCode();
+    db.prepare(`INSERT INTO fighters (id, code, category, name, neighborhood, address, map_url, total_kg, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`)
+      .run(id, code, category, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString());
+    setSession(req, res, 'fighter', id);
+    audit('fighter:' + id, 'fighter.created', 'fighter', id);
+    notify('admin', null, 'fighter.new', 'New kitchen registered · ' + name,
+      '#' + code + ' · ' + (str(body.neighborhood, 80) || 'no area') + ' — say hello and send them their code.', null);
+    const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(id);
+    return json(res, 201, { ok: true, fighter: fighterOut(f), ...bootstrapPayload({ role: 'fighter', ref_id: id }) });
+  }
+
+  if (method === 'POST' && p === 'leader-requests') {
+    const body = await readBody(req);
+    const name = str(body.name, 120), org = str(body.org, 120);
+    need(name && org, 'Name and organization are required.');
+    const specialty = ['charity', 'compost', 'both'].includes(body.specialty) ? body.specialty : 'charity';
+    const id = nextId('leader_requests', 'REQ-', 501);
+    db.prepare(`INSERT INTO leader_requests (id, name, org, specialty, neighborhood, phone, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`)
+      .run(id, name, org, specialty, str(body.neighborhood, 80), str(body.phone, 30) || '01000000000', new Date().toISOString());
+    audit('public', 'leader.requested', 'leader_request', id);
+    notify('admin', null, 'partner.requested', 'New partner application · ' + name,
+      org + ' · ' + specialty + (str(body.neighborhood, 80) ? ' · ' + str(body.neighborhood, 80) : '') + ' — approve it to issue their code.', null);
+    return json(res, 201, { ok: true, request: requestOut(db.prepare('SELECT * FROM leader_requests WHERE id = ?').get(id)) });
+  }
+
+  if (method === 'POST' && p === 'donations') {
+    need(!!session && session.role === 'fighter', 'Only a signed-in Fighter can create a shipment.', 403);
+    need(!overWriteLimit('donation:' + session.ref_id), 'Too many shipments in the last hour. Try again later.', 429);
+    const body = await readBody(req);
+    const fighter = db.prepare('SELECT * FROM fighters WHERE id = ?').get(session.ref_id);
+    need(!!fighter, 'Fighter not found.', 404);
+    const leaderCode = str(body.leaderCode, 10);
+    const leader = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(leaderCode);
+    need(!!leader, 'Leader not found.', 404);
+    const desc = str(body.itemsDesc, 300);
+    need(desc, 'Describe what you are donating.');
+    const stream = body.stream === 'spoiled' ? 'spoiled' : 'fresh';
+    const weight = Number(body.weightKg);
+    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Weight must be a positive number.');
+    // سعة الشريك اليومية: لو الشحنة تكسّر سعته، نوقفها برسالة واضحة قبل ما تتحول لرفض
+    const cap = capacityFor(leader.id);
+    if (cap && cap.capacityKgDay > 0 && cap.remainingToday != null && weight > cap.remainingToday) {
+      need(false, leader.name + ' can only take ' + cap.remainingToday + ' kg more today (daily capacity ' +
+        cap.capacityKgDay + ' kg). Reduce the weight or send it to another partner.', 409);
+    }
+    const id = nextId('donations', 'DON-', 901);
+    const pin = String(1000 + crypto.randomInt(9000));
+    const now = new Date().toISOString();
+    // "يُستهلك قبل": إجباري — من غير ميعاد الأكل مش آمن ومش قابل للقبول
+    const useByRaw = str(body.useBy, 40);
+    let useByMs = useByRaw ? new Date(useByRaw).getTime() : NaN;
+    if (!Number.isFinite(useByMs)) useByMs = Date.now() + 12 * 36e5;
+    need(useByMs > Date.now() + 15 * 60e3, 'The use-by time must be at least 15 minutes from now.');
+    need(useByMs < Date.now() + MAX_USE_BY_DAYS * 864e5, 'Use-by cannot be more than 7 days away.');
+    const useBy = new Date(useByMs).toISOString();
+    const allergens = cleanTags(body.allergens, ALLERGENS);
+    const dietary = cleanTags(body.dietary, DIETARY);
+    db.prepare(`INSERT INTO donations (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, use_by, allergens, dietary, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Pickup', ?, ?, ?, ?, ?)`)
+      .run(id, fighter.id, leader.id, stream, desc, weight, str(body.pickupLocation, 300), str(body.mapUrl, 500),
+        str(body.notes, 400) || 'Ready at main entrance', pin, body.safetyOk ? 1 : 0, useBy,
+        JSON.stringify(allergens), JSON.stringify(dietary), now);
+    db.prepare('UPDATE fighters SET total_kg = total_kg + ? WHERE id = ?').run(weight, fighter.id);
+    audit('fighter:' + fighter.id, 'donation.created', 'donation', id);
+    notify('leader', leader.id, 'shipment.new', 'New pickup request from ' + fighter.name,
+      desc + ' · ' + weight + ' kg · ' + (stream === 'fresh' ? 'Fresh surplus' : 'Organic scraps') +
+      (allergens.length ? ' · contains ' + allergens.join(', ') : '') + ' · use by ' + displayDate(useBy), id);
+    const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
+    return json(res, 201, { ok: true, donation: donationOut(row), metrics: metrics(), fighters: bootstrapPayload(session).fighters });
+  }
+
+  if (method === 'POST' && parts[0] === 'donations' && parts[2] === 'complete') {
+    const id = parts[1];
+    const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
+    need(!!row, 'Shipment not found.', 404);
+    need(!!session, 'Sign in to confirm a pickup.', 401);
+    const allowed = session.role === 'admin'
+      || (session.role === 'fighter' && row.fighter_id === session.ref_id)
+      || (session.role === 'leader' && row.leader_id === session.ref_id);
+    need(allowed, 'This shipment is not yours to confirm.', 403);
+    need(row.status !== 'Completed', 'Shipment already completed.');
+    const body = await readBody(req, 5 * 1024 * 1024);
+    let proofPath = row.proof_path || null;
+    if (body && typeof body.proof === 'string' && body.proof.startsWith('data:image/')) {
+      const m = body.proof.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
+      need(!!m, 'Unsupported image format.');
+      const buf = Buffer.from(m[2], 'base64');
+      need(buf.length > 512 && buf.length <= 3 * 1024 * 1024, 'Photo must be under 3 MB.');
+      // نتأكد إن ده فعلًا ملف صورة، مش نص متسمّى صورة
+      const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const isWebp = buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
+      need(isJpeg || isPng || isWebp, 'That file is not a JPEG, PNG or WebP image.');
+      const ext = m[1] === 'jpeg' || m[1] === 'jpg' ? 'jpg' : m[1];
+      const file = path.join(UPLOAD_DIR, id + '.' + ext);
+      fs.writeFileSync(file, buf);
+      proofPath = file;
+      db.prepare('UPDATE donations SET proof_path = ? WHERE id = ?').run(file, id);
+      audit(session.role + ':' + session.ref_id, 'donation.proof_uploaded', 'donation', id);
+    }
+    db.prepare("UPDATE donations SET status = 'Completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+    audit(session.role + ':' + session.ref_id, 'donation.completed', 'donation', id);
+    notify('fighter', row.fighter_id, 'shipment.completed', 'Pickup completed · ' + row.weight_kg + ' kg rescued', row.items_desc + ' was collected by ' + row.leader_name + '.', id);
+    notify('leader', row.leader_id, 'shipment.completed', 'Handover confirmed', row.items_desc + ' from ' + row.fighter_name + ' is now counted in your impact.', id);
+    const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
+    return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'approve') {
+    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
+    need(!!reqRow, 'Request not found or already handled.', 404);
+    const id = nextId('leaders', 'L-', 1, 3);
+    const code = uniqueCode();
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, neighborhood, phone, is_master, status, approved_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'approved', ?, ?)`)
+      .run(id, code, reqRow.name, reqRow.org, reqRow.specialty, reqRow.neighborhood, reqRow.phone, now, now);
+    db.prepare("UPDATE leader_requests SET status = 'approved' WHERE id = ?").run(reqRow.id);
+    audit('admin:' + session.ref_id, 'leader.approved', 'leader', id);
+    return json(res, 200, { ok: true, leader: leaderOut(db.prepare('SELECT * FROM leaders WHERE id = ?').get(id)), ...bootstrapPayload(session) });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'reject') {
+    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
+    need(!!reqRow, 'Request not found or already handled.', 404);
+    db.prepare("UPDATE leader_requests SET status = 'rejected' WHERE id = ?").run(reqRow.id);
+    audit('admin:' + session.ref_id, 'leader.rejected', 'leader_request', reqRow.id);
+    return json(res, 200, { ok: true, ...bootstrapPayload(session) });
+  }
+
+  if (method === 'POST' && p === 'admin/reset') {
+    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    db.exec('DELETE FROM shipment_messages; DELETE FROM sessions; DELETE FROM audit_log; DELETE FROM donations; DELETE FROM leader_requests; DELETE FROM leaders; DELETE FROM fighters;');
+    seed();
+    const first = db.prepare('SELECT * FROM fighters ORDER BY created_at ASC LIMIT 1').get();
+    setSession(req, res, 'fighter', first.id);
+    return json(res, 200, { ok: true, ...bootstrapPayload({ role: 'fighter', ref_id: first.id }) });
+  }
+
+  if (method === 'GET' && p === 'admin/audit') {
+    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    return json(res, 200, { entries: db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 100').all() });
+  }
+
+  // ---------- دورة حياة الشحنة: قبول / رفض من الجمعية ----------
+  if (method === 'POST' && parts[0] === 'donations' && (parts[2] === 'accept' || parts[2] === 'decline')) {
+    const id = parts[1];
+    const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
+    need(!!row, 'Shipment not found.', 404);
+    need(!!session && (session.role === 'admin' || session.role === 'leader'), 'Only the receiving partner can answer a pickup.', 403);
+    need(session.role === 'admin' || row.leader_id === session.ref_id, 'This pickup belongs to another partner.', 403);
+    need(row.status === 'Pending Pickup', `This pickup is already ${row.status.toLowerCase()}.`);
+    need(!(row.use_by && new Date(row.use_by).getTime() < Date.now()),
+      'This offer passed its use-by time. Ask the kitchen to send a fresh one.', 409);
+    const body = await readBody(req);
+    if (parts[2] === 'accept') {
+      const eta = str(body.eta, 80);
+      need(!!eta, 'Choose a pickup window.');
+      db.prepare("UPDATE donations SET status = 'Accepted', eta = ?, accepted_at = ? WHERE id = ?")
+        .run(eta, new Date().toISOString(), id);
+      audit(session.role + ':' + session.ref_id, 'donation.accepted', 'donation', id);
+      notify('fighter', row.fighter_id, 'shipment.accepted', 'Pickup accepted by ' + row.leader_name,
+        row.items_desc + ' · window ' + eta, id);
+    } else {
+      const reason = str(body.reason, 200) || 'No capacity for this pickup';
+      db.prepare("UPDATE donations SET status = 'Declined', decline_reason = ? WHERE id = ?").run(reason, id);
+      audit(session.role + ':' + session.ref_id, 'donation.declined', 'donation', id);
+      notify('fighter', row.fighter_id, 'shipment.declined', 'Pickup declined by ' + row.leader_name, reason, id);
+    }
+    const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
+    return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
+  }
+
+  // ---------- أداء الشركاء + تصدير CSV ----------
+  // تصدير المطابخ والجمعيات — نفس أسلوب تصدير الشحنات (UTF-8 + BOM عشان Excel العربي)
+  if (method === 'GET' && (p === 'admin/export-fighters.csv' || p === 'admin/export-leaders.csv')) {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const q = (v) => {
+      const t = v == null ? '' : String(v);
+      return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+    };
+    let header, lines;
+    if (p === 'admin/export-fighters.csv') {
+      header = ['code', 'name', 'category', 'neighborhood', 'address', 'total_kg', 'shipments', 'created_at'];
+      lines = db.prepare(`
+        SELECT f.code, f.name, f.category, f.neighborhood, f.address, f.total_kg, f.created_at,
+               (SELECT COUNT(*) FROM donations d WHERE d.fighter_id = f.id) AS shipments
+        FROM fighters f ORDER BY f.created_at ASC`).all()
+        .map((r) => [r.code, r.name, r.category, r.neighborhood, r.address, Math.round(r.total_kg), r.shipments, r.created_at]);
+    } else {
+      header = ['code', 'name', 'org', 'specialty', 'neighborhood', 'phone', 'status', 'capacity_kg_day', 'accepted', 'declined', 'completed', 'kg_collected'];
+      lines = db.prepare(`
+        SELECT l.code, l.name, l.org, l.specialty, l.neighborhood, l.phone, l.status, l.capacity_kg_day,
+          (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status IN ('Accepted','Completed')) AS accepted,
+          (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Declined') AS declined,
+          (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Completed') AS completed,
+          (SELECT COALESCE(SUM(weight_kg),0) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Completed') AS kg
+        FROM leaders l WHERE l.is_admin = 0 ORDER BY l.created_at ASC`).all()
+        .map((r) => [r.code, r.name, r.org, r.specialty, r.neighborhood, r.phone, r.status, r.capacity_kg_day, r.accepted, r.declined, r.completed, Math.round(r.kg)]);
+    }
+    const csv = '\uFEFF' + [header.join(','), ...lines.map((row) => row.map(q).join(','))].join('\r\n');
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="sufragreen-${p.includes('fighters') ? 'kitchens' : 'partners'}-${new Date().toISOString().slice(0, 10)}.csv"`,
+      'Cache-Control': 'no-store'
+    });
+    return res.end(csv);
+  }
+
+  if (method === 'GET' && p === 'admin/partners') {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const rows = db.prepare(`
+      SELECT l.id, l.code, l.name, l.org, l.specialty, l.status,
+        COALESCE(SUM(CASE WHEN d.status IN ('Accepted','Completed') THEN 1 ELSE 0 END), 0) AS accepted,
+        COALESCE(SUM(CASE WHEN d.status = 'Declined' THEN 1 ELSE 0 END), 0) AS declined,
+        COALESCE(SUM(CASE WHEN d.status = 'Completed' THEN 1 ELSE 0 END), 0) AS completed,
+        COALESCE(SUM(CASE WHEN d.status = 'Completed' THEN d.weight_kg END), 0) AS kg,
+        COALESCE(AVG(CASE WHEN d.accepted_at IS NOT NULL THEN (julianday(d.accepted_at) - julianday(d.created_at)) * 1440 END), 0) AS avg_min
+      FROM leaders l LEFT JOIN donations d ON d.leader_id = l.id
+      WHERE l.is_admin = 0
+      GROUP BY l.id ORDER BY kg DESC`).all();
+    return json(res, 200, {
+      partners: rows.map((r) => ({
+        code: r.code, name: r.name, org: r.org, status: r.status, specialtyLabel: LABELS[r.specialty],
+        accepted: r.accepted, declined: r.declined, completed: r.completed,
+        kg: Math.round(r.kg), avgResponseMin: Math.round(r.avg_min),
+        answerRate: r.accepted + r.declined ? Math.round((r.accepted / (r.accepted + r.declined)) * 100) : null,
+        waiting: waitingFor(r.id),
+        silentDays: silentDays(r.id)
+      }))
+    });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'partners' && parts[3] === 'toggle') {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const row = db.prepare('SELECT * FROM leaders WHERE code = ?').get(parts[2]);
+    need(!!row, 'Partner not found.', 404);
+    need(!row.is_admin, 'Admins are managed in Team & Access.', 400);
+    const next = row.status === 'approved' ? 'suspended' : 'approved';
+    db.prepare('UPDATE leaders SET status = ? WHERE id = ?').run(next, row.id);
+    audit('admin:' + session.ref_id, 'partner.' + (next === 'suspended' ? 'suspended' : 'reactivated'), 'leader', row.id);
+    notify('leader', row.id, 'partner.status', next === 'suspended' ? 'Your partner access was suspended' : 'Your partner access was restored',
+      next === 'suspended' ? 'Contact the SufraGreen admin to restore it.' : 'You can sign in again with your code.', null);
+    return json(res, 200, { ok: true, status: next });
+  }
+
+  if (method === 'GET' && p === 'admin/export.csv') {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const rows = db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC`).all();
+    const head = ['shipment', 'created_at', 'status', 'kitchen_code', 'kitchen', 'category', 'partner_code', 'partner',
+      'stream', 'items', 'weight_kg', 'safety_declared', 'use_by', 'allergens', 'dietary', 'pickup_window', 'decline_reason', 'completed_at', 'proof'];
+    const esc = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+    const csv = [head.join(',')].concat(rows.map((r) => [
+      r.id, r.created_at, r.status, r.fighter_code, r.fighter_name, r.fighter_category, r.leader_code, r.leader_name,
+      r.stream, r.items_desc, r.weight_kg, r.safety_ok ? 'yes' : 'no', r.use_by || '',
+      parseTags(r.allergens).join(' '), parseTags(r.dietary).join(' '), r.eta || '', r.decline_reason || '',
+      r.completed_at || '', r.proof_path ? 'yes' : 'no'
+    ].map(esc).join(','))).join('\r\n');
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="sufragreen-shipments-' + new Date().toISOString().slice(0, 10) + '.csv"',
+      'Cache-Control': 'no-store'
+    });
+    return res.end('\uFEFF' + csv);
+  }
+
+  // ---------- صورة إثبات التسليم ----------
+  if (method === 'GET' && parts[0] === 'donations' && parts[2] === 'proof') {
+    const row = db.prepare('SELECT * FROM donations WHERE id = ?').get(parts[1]);
+    need(!!row && !!row.proof_path, 'No photo for this shipment.', 404);
+    const mine = session && (session.role === 'admin'
+      || (session.role === 'fighter' && row.fighter_id === session.ref_id)
+      || (session.role === 'leader' && row.leader_id === session.ref_id));
+    need(!!mine, 'This photo is private to the two sides of the handover.', 403);
+    const ext = path.extname(row.proof_path).toLowerCase();
+    const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+    res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'private, no-store' });
+    return res.end(fs.readFileSync(row.proof_path));
+  }
+
+  // ---------- الجدول الدائم ----------
+  if (method === 'POST' && p === 'schedules') {
+    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    const body = await readBody(req);
+    const desc = str(body.itemsDesc, 300);
+    need(desc, 'Describe what you usually have.');
+    const weight = Number(body.weightKg);
+    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Weight must be a positive number.');
+    const hour = Number(body.atHour);
+    need(Number.isInteger(hour) && hour >= 0 && hour <= 23, 'Pick an hour of the day.');
+    const leader = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(str(body.leaderCode, 10));
+    need(!!leader, 'Leader not found.');
+    const days = ['daily', 'weekdays', 'weekends'].includes(body.days) ? body.days : 'daily';
+    const id = nextId('schedules', 'SCH-', 1, 3);
+    db.prepare(`INSERT INTO schedules (id, fighter_id, leader_id, stream, items_desc, weight_kg, at_hour, days, active, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`)
+      .run(id, session.ref_id, leader.id, body.stream === 'spoiled' ? 'spoiled' : 'fresh', desc, weight, hour, days, new Date().toISOString());
+    audit('fighter:' + session.ref_id, 'schedule.created', 'schedule', id);
+    return json(res, 201, { ok: true, schedules: schedulesFor(session.ref_id) });
+  }
+
+  if (method === 'POST' && parts[0] === 'schedules' && parts[2] === 'toggle') {
+    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    const row = db.prepare('SELECT * FROM schedules WHERE id = ? AND fighter_id = ?').get(parts[1], session.ref_id);
+    need(!!row, 'Schedule not found.', 404);
+    db.prepare('UPDATE schedules SET active = ? WHERE id = ?').run(row.active ? 0 : 1, row.id);
+    return json(res, 200, { ok: true, schedules: schedulesFor(session.ref_id) });
+  }
+
+  if (method === 'DELETE' && parts[0] === 'schedules' && parts[1]) {
+    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    const row = db.prepare('SELECT * FROM schedules WHERE id = ? AND fighter_id = ?').get(parts[1], session.ref_id);
+    need(!!row, 'Schedule not found.', 404);
+    db.prepare('DELETE FROM schedules WHERE id = ?').run(row.id);
+    return json(res, 200, { ok: true, schedules: schedulesFor(session.ref_id) });
+  }
+
+  // ---------- الإشعارات ----------
+  if (method === 'GET' && p === 'notifications') {
+    need(!!session, 'Sign in to see notifications.', 401);
+    return json(res, 200, notificationsFor(session));
+  }
+  if (method === 'POST' && p === 'notifications/read') {
+    need(!!session, 'Sign in first.', 401);
+    let where = '', args = [];
+    if (session.role === 'fighter') { where = "audience = 'fighter' AND ref_id = ?"; args = [session.ref_id]; }
+    else if (session.role === 'leader') { where = "audience = 'leader' AND ref_id = ?"; args = [session.ref_id]; }
+    else { where = "audience = 'admin'"; }
+    db.prepare(`UPDATE notifications SET read_at = ? WHERE ${where} AND read_at IS NULL`).run(new Date().toISOString(), ...args);
+    return json(res, 200, notificationsFor(session));
+  }
+
+  // ---------- تغيير كلمة سر الأدمن ----------
+  if (method === 'POST' && p === 'admin/password') {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const body = await readBody(req);
+    const current = typeof body.current === 'string' ? body.current : '';
+    const next = typeof body.next === 'string' ? body.next : '';
+    const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+    need(!!me && verifyPassword(current, me.password_hash), 'Current password is wrong.', 401);
+    need(next.length >= 10, 'The new password must be at least 10 characters.');
+    need(next !== PLACEHOLDER_PASS, 'Pick a real password, not the placeholder.');
+    db.prepare('UPDATE leaders SET password_hash = ? WHERE id = ?').run(hashPassword(next), me.id);
+    const token = parseCookies(req).sg_sid;
+    clearSessionsFor(me.id, token);
+    audit('admin:' + me.id, 'admin.password_changed', 'leader', me.id);
+    notify('admin', null, 'security', 'Admin password changed', 'All other sessions were signed out.', null);
+    return json(res, 200, { ok: true });
+  }
+
+  // ---------- إدارة الفريق: الأدمن يضيف أدمن تاني ----------
+  if (method === 'POST' && p === 'admin/admins') {
+    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    const body = await readBody(req);
+    const name = str(body.name, 120);
+    const email = str(body.email, 200).toLowerCase();
+    const password = typeof body.password === 'string' ? body.password : '';
+    need(name, 'Name is required.');
+    need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email), 'Enter a valid email.');
+    need(password.length >= 8, 'Password must be at least 8 characters.');
+    need(!db.prepare('SELECT 1 FROM leaders WHERE lower(email) = ?').get(email), 'That email is already used by another account.', 409);
+    const id = nextId('leaders', 'L-', 1, 3);
+    const code = uniqueCode();
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, neighborhood, phone, is_master, is_admin, status, email, password_hash, approved_at, created_at)
+                VALUES (?, ?, ?, 'SufraGreen HQ', 'both', 'New Cairo', '', 0, 1, 'approved', ?, ?, ?, ?)`)
+      .run(id, code, name, email, require('./seed').hashPassword(password), now, now);
+    audit('admin:' + session.ref_id, 'admin.created', 'leader', id);
+    return json(res, 201, { ok: true, ...bootstrapPayload(session) });
+  }
+
+  // ---------- صفحة أثر المتبرع ----------
+  if (method === 'GET' && p === 'impact') {
+    need(!!session && (session.role === 'fighter' || session.role === 'admin'), 'Sign in to see your impact.', 401);
+    if (session.role === 'fighter') return json(res, 200, { impact: impactFor(session.ref_id) });
+    const code = str(url.searchParams.get('code'), 10);
+    const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(code);
+    need(!!f, 'Kitchen not found.', 404);
+    return json(res, 200, { impact: impactFor(f.id), fighter: fighterOut(f) });
+  }
+
+  // ---------- إيصال شهري قابل للطباعة ----------
+  if (method === 'GET' && parts[0] === 'fighters' && parts[2] === 'receipt') {
+    const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(parts[1]);
+    need(!!f, 'Kitchen not found.', 404);
+    const mine = session && (session.role === 'admin' || (session.role === 'fighter' && session.ref_id === f.id));
+    need(mine, 'This receipt is private to the kitchen.', 403);
+    const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')
+      ? url.searchParams.get('month') : new Date().toISOString().slice(0, 7);
+    const rows = db.prepare(`${DONATION_SELECT} WHERE d.fighter_id = ? AND d.status = 'Completed' AND substr(d.created_at, 1, 7) = ? ORDER BY d.created_at ASC`)
+      .all(f.id, month);
+    const fresh = rows.filter((r) => r.stream === 'fresh').reduce((a, r) => a + r.weight_kg, 0);
+    const comp = rows.filter((r) => r.stream === 'spoiled').reduce((a, r) => a + r.weight_kg, 0);
+    const html = receiptHtml(f, month, rows, fresh, comp);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(html);
+  }
+
+  // ---------- رسائل الشحنة بين المطبخ والجمعية ----------
+  if (parts[0] === 'donations' && parts[2] === 'messages' && (method === 'GET' || method === 'POST')) {
+    const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(parts[1]);
+    need(!!row, 'Shipment not found.', 404);
+    need(canSeeDonation(session, row), 'This conversation is private to the two sides of the handover.', 403);
+    if (method === 'GET') return json(res, 200, { messages: messagesFor(row.id, session) });
+    need(!overWriteLimit('message:' + session.role + ':' + session.ref_id), 'Too many messages in the last hour.', 429);
+    const body = await readBody(req, 16 * 1024);
+    const text = str(body.body, 800);
+    need(!!text, 'Write a message first.');
+    const table = session.role === 'fighter' ? 'fighters' : 'leaders';
+    const who = db.prepare(`SELECT name FROM ${table} WHERE id = ?`).get(session.ref_id);
+    db.prepare(`INSERT INTO shipment_messages (donation_id, author_role, author_id, author_name, body, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(row.id, session.role, session.ref_id, (who && who.name) || 'SufraGreen', text, new Date().toISOString());
+    if (session.role !== 'fighter') {
+      notify('fighter', row.fighter_id, 'shipment.message', 'Message from ' + row.leader_name, text.slice(0, 160), row.id);
+    }
+    if (session.role !== 'leader') {
+      notify('leader', row.leader_id, 'shipment.message', 'Message from ' + row.fighter_name, text.slice(0, 160), row.id);
+    }
+    return json(res, 201, { ok: true, messages: messagesFor(row.id, session) });
+  }
+
+  // ---------- سعة الشريك اليومية ----------
+  if (p === 'capacity' && (method === 'GET' || method === 'POST')) {
+    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in as a partner first.', 403);
+    if (method === 'GET') return json(res, 200, { capacity: capacityFor(session.ref_id) });
+    const body = await readBody(req);
+    const kg = Number(body.kg);
+    need(Number.isFinite(kg) && kg >= 0 && kg <= 100000, 'Capacity must be a number between 0 and 100000 kg (0 = no limit).');
+    db.prepare('UPDATE leaders SET capacity_kg_day = ?, capacity_note = ? WHERE id = ?')
+      .run(kg, str(body.note, 200), session.ref_id);
+    audit(session.role + ':' + session.ref_id, 'partner.capacity', 'leader', session.ref_id);
+    return json(res, 200, { ok: true, capacity: capacityFor(session.ref_id) });
+  }
+
+  // ---------- ورقة مشوار السواق ----------
+  if (method === 'GET' && p === 'leader/run-sheet') {
+    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in as a partner first.', 403);
+    const leader = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+    need(!!leader, 'Partner not found.', 404);
+    const rows = db.prepare(`${DONATION_SELECT} WHERE d.leader_id = ? AND d.status = 'Accepted' ORDER BY COALESCE(d.use_by, d.created_at) ASC`)
+      .all(leader.id);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(runSheetHtml(leader, rows));
+  }
+
+  return json(res, 404, { error: 'Unknown API route: ' + p });
+}
+
+// ---------- لوحة تحليل الشبكة للأدمن ----------
+function adminAnalyticsHtml() {
+  const completed = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Completed' ORDER BY d.completed_at DESC`).all();
+  const freshKg = completed.filter((r) => r.stream === 'fresh').reduce((a, r) => a + r.weight_kg, 0);
+  const scrapKg = completed.filter((r) => r.stream === 'spoiled').reduce((a, r) => a + r.weight_kg, 0);
+  const totalKg = freshKg + scrapKg;
+  const meals = Math.round(freshKg * 2.5);
+  const co2 = Math.round(totalKg * 2.4);
+
+  // متوسط زمن الرد (من الإرسال للقبول/الرفض) واخر 6 شهور
+  const answered = db.prepare(`SELECT (julianday(COALESCE(accepted_at, created_at)) - julianday(created_at)) * 1440 mins
+                               FROM donations WHERE accepted_at IS NOT NULL`).all();
+  const avgMin = answered.length ? Math.round(answered.reduce((a, r) => a + r.mins, 0) / answered.length) : 0;
+  const all = db.prepare('SELECT status FROM donations').all();
+  const answeredCount = all.filter((r) => ['Accepted', 'Completed', 'Declined'].includes(r.status)).length;
+  const declinedCount = all.filter((r) => r.status === 'Declined').length;
+  const answerRate = answeredCount ? Math.round(((answeredCount - declinedCount) / answeredCount) * 100) : null;
+
+  const byMonth = new Map();
+  for (const r of completed) {
+    const m = String(r.completed_at || r.created_at).slice(0, 7);
+    byMonth.set(m, (byMonth.get(m) || 0) + r.weight_kg);
+  }
+  const months = [...byMonth.entries()].sort().slice(-6);
+  const maxMonth = Math.max(1, ...months.map((m) => m[1]));
+
+  const kitchens = db.prepare(`
+    SELECT f.id, f.name, f.code, f.category, f.neighborhood,
+      COALESCE(SUM(CASE WHEN d.status = 'Completed' THEN d.weight_kg END), 0) kg,
+      COUNT(CASE WHEN d.status = 'Completed' THEN 1 END) done,
+      MAX(CASE WHEN d.status = 'Completed' THEN d.completed_at END) last_done
+    FROM fighters f LEFT JOIN donations d ON d.fighter_id = f.id
+    GROUP BY f.id ORDER BY kg DESC`).all();
+
+  const partners = db.prepare(`
+    SELECT l.id, l.code, l.name, l.org, l.status, l.capacity_kg_day,
+      COALESCE(SUM(CASE WHEN d.status IN ('Accepted','Completed') THEN 1 ELSE 0 END), 0) accepted,
+      COALESCE(SUM(CASE WHEN d.status = 'Declined' THEN 1 ELSE 0 END), 0) declined,
+      COALESCE(SUM(CASE WHEN d.status = 'Completed' THEN d.weight_kg END), 0) kg
+    FROM leaders l LEFT JOIN donations d ON d.leader_id = l.id
+    WHERE l.is_admin = 0 GROUP BY l.id ORDER BY kg DESC`).all();
+
+  const hood = new Map();
+  for (const k of kitchens) {
+    const key = k.neighborhood || 'Cairo';
+    const cur = hood.get(key) || { kg: 0, kitchens: 0 };
+    cur.kg += k.kg; cur.kitchens += 1;
+    hood.set(key, cur);
+  }
+  const hoods = [...hood.entries()].sort((a, b) => b[1].kg - a[1].kg);
+  const maxHood = Math.max(1, ...hoods.map((h) => h[1].kg));
+
+  // محتاج انتباه: عروض معلقة بقالها 3 ساعات، شركاء بيقبلوا قليل، مطابخ سايبة
+  const staleCut = new Date(Date.now() - 3 * 36e5).toISOString();
+  const stale = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Pending Pickup' AND d.created_at < ? ORDER BY d.created_at ASC`).all(staleCut);
+  const coldPartners = partners.filter((p) => p.accepted + p.declined >= 3 && p.accepted / (p.accepted + p.declined) < 0.5);
+  const cutoff14 = new Date(Date.now() - 14 * 864e5).toISOString();
+  const quietKitchens = kitchens.filter((k) => k.done > 0 && (!k.last_done || k.last_done < cutoff14));
+
+  const monthBars = months.map(([m, kg]) => {
+    const h = Math.max(8, Math.round((kg / maxMonth) * 120));
+    const label = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5, 7)) - 1] + ' ' + m.slice(2, 4);
+    return `<div class="bar"><b>${Math.round(kg)}</b><div style="height:${h}px"></div><span>${label}</span></div>`;
+  }).join('') || '<p class="muted">No completed handovers yet.</p>';
+
+  const kitchenRows = kitchens.slice(0, 8).map((k) => `<div class="row"><div><b>${escapeHtml(k.name)}</b><span>#${k.code} · ${escapeHtml(k.category)} · ${escapeHtml(k.neighborhood || 'Cairo')}</span></div><em>${Math.round(k.kg)} kg</em></div>`).join('');
+  const partnerRows = partners.map((p) => {
+    const rate = p.accepted + p.declined ? Math.round((p.accepted / (p.accepted + p.declined)) * 100) : null;
+    return `<div class="row"><div><b>${escapeHtml(p.name)}</b><span>${escapeHtml(p.org || '')} · #${p.code}${p.capacity_kg_day > 0 ? ' · cap ' + Math.round(p.capacity_kg_day) + ' kg/day' : ''}${p.status !== 'approved' ? ' · ' + p.status : ''}</span></div><em>${Math.round(p.kg)} kg · ${rate === null ? '—' : rate + '%'}</em></div>`;
+  }).join('');
+  const hoodRows = hoods.map(([name, v]) => `<div class="row"><div><b>${escapeHtml(name)}</b><span>${v.kitchens} kitchen${v.kitchens === 1 ? '' : 's'}</span></div><em>${Math.round(v.kg)} kg</em><div class="track"><i style="width:${Math.round((v.kg / maxHood) * 100)}%"></i></div></div>`).join('');
+
+  const attention = [];
+  for (const s of stale.slice(0, 5)) {
+    attention.push(`<li><b>${escapeHtml(s.items_desc)}</b> · #${s.id} · from ${escapeHtml(s.fighter_name)} to ${escapeHtml(s.leader_name)} · waiting since ${displayDate(s.created_at)}</li>`);
+  }
+  for (const p of coldPartners) attention.push(`<li><b>${escapeHtml(p.name)}</b> answers only ${Math.round((p.accepted / (p.accepted + p.declined)) * 100)}% of offers — worth a call.</li>`);
+  for (const k of quietKitchens) attention.push(`<li><b>${escapeHtml(k.name)}</b> has not completed a pickup in over 14 days.</li>`);
+
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SufraGreen — network analytics</title>
+<style>
+ :root{--ink:#1c1917;--green:#064e3b;--amber:#d97706;--paper:#fdfbf7}
+ *{box-sizing:border-box}
+ body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--paper);color:var(--ink)}
+ .hero{background:var(--green);color:#fff;padding:26px 22px}
+ .wrap{max-width:960px;margin:0 auto}
+ .hero h1{margin:0;font-size:23px;letter-spacing:-.4px}
+ .hero p{margin:6px 0 0;font-size:12px;opacity:.85}
+ .pill{display:inline-block;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:3px 10px;font-size:10px;font-weight:800;letter-spacing:.06em;margin-bottom:10px}
+ main{padding:20px 22px 40px}
+ .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:20px}
+ @media (max-width:720px){.grid{grid-template-columns:repeat(2,1fr)}}
+ .card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:13px}
+ .card b{display:block;font-size:21px;color:var(--green);letter-spacing:-.5px}
+ .card span{display:block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:#78716c;margin-top:2px}
+ .card i{display:block;font-size:11px;color:#a8a29e;font-style:normal;margin-top:3px}
+ h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#78716c;margin:22px 0 9px}
+ .panel{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:14px}
+ .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f5f5f4;position:relative;flex-wrap:wrap}
+ .row:last-child{border-bottom:0}
+ .row b{display:block;font-size:13px}
+ .row span{display:block;font-size:11px;color:#78716c;margin-top:1px}
+ .row em{font-style:normal;font-family:ui-monospace,monospace;font-weight:700;font-size:12px;color:var(--green)}
+ .track{width:100%;height:5px;border-radius:99px;background:#f5f5f4;overflow:hidden}
+ .track i{display:block;height:100%;background:#064e3b;border-radius:99px}
+ .bars{display:flex;align-items:flex-end;gap:14px;height:160px;padding-top:6px}
+ .bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px}
+ .bar b{font-size:10px;color:#78716c}
+ .bar div{width:100%;background:rgba(6,78,59,.85);border-radius:6px 6px 0 0}
+ .bar span{font-size:10px;color:#a8a29e}
+ .muted{color:#a8a29e;font-size:12px}
+ ul{margin:0;padding-left:18px;font-size:12px;line-height:1.7}
+ li{margin-bottom:4px}
+ .split{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+ @media (max-width:720px){.split{grid-template-columns:1fr}}
+ footer{padding:0 22px 30px;color:#a8a29e;font-size:11px}
+ @media print{.hero{background:#064e3b !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}}
+</style></head><body>
+<div class="hero"><div class="wrap">
+ <span class="pill">ADMIN ONLY · NETWORK HEALTH</span>
+ <h1>SufraGreen analytics</h1>
+ <p>Everything below is computed live from recorded shipments. Generated ${new Date().toLocaleString('en-GB')}.</p>
+</div></div>
+<main class="wrap">
+ <div class="grid">
+  <div class="card"><b>${Math.round(totalKg).toLocaleString()} kg</b><span>Diverted</span><i>fresh ${Math.round(freshKg)} · scraps ${Math.round(scrapKg)}</i></div>
+  <div class="card"><b>${meals.toLocaleString()}</b><span>Meals</span><i>from fresh surplus</i></div>
+  <div class="card"><b>${co2.toLocaleString()} kg</b><span>CO₂e avoided</span><i>2.4 kg per kg</i></div>
+  <div class="card"><b>${completed.length}</b><span>Completed handovers</span><i>${answerRate === null ? 'no answers yet' : answerRate + '% answered'} · avg ${avgMin} min to answer</i></div>
+ </div>
+
+ <h2>Rescued volume, last six months</h2>
+ <div class="panel"><div class="bars">${monthBars}</div></div>
+
+ <div class="split">
+  <div>
+   <h2>Top kitchens</h2>
+   <div class="panel">${kitchenRows || '<p class="muted">No kitchens yet.</p>'}</div>
+  </div>
+  <div>
+   <h2>Partners</h2>
+   <div class="panel">${partnerRows || '<p class="muted">No partners yet.</p>'}</div>
+  </div>
+ </div>
+
+ <h2>Supply by neighbourhood</h2>
+ <div class="panel">${hoodRows || '<p class="muted">No data yet.</p>'}</div>
+
+ <h2>Needs attention</h2>
+ <div class="panel">${attention.length ? '<ul>' + attention.join('') + '</ul>' : '<p class="muted">Nothing needs attention right now.</p>'}</div>
+</main>
+<footer class="wrap">Signed in as an admin of SufraGreen. This page is not public and is not linked from the public impact page.</footer>
+</body></html>`;
+}
+
+// ---------- ورقة مشوار السواق: كل الاستلامات المقبولة النهاردة في صفحة واحدة ----------
+function runSheetHtml(leader, rows) {
+  const totalKg = rows.reduce((a, r) => a + r.weight_kg, 0);
+  const card = rows.map((r, i) => `
+    <div class="stop">
+      <div class="num">${i + 1}</div>
+      <div class="body">
+        <div class="title">${escapeHtml(r.items_desc)} <span>${r.weight_kg} kg</span></div>
+        <div class="meta">From <b>${escapeHtml(r.fighter_name)}</b> · #${r.fighter_code} · ${escapeHtml(r.fighter_category)}</div>
+        <div class="meta">📍 ${escapeHtml(r.pickup_location || 'Cairo')}</div>
+        <div class="meta">Window: <b>${escapeHtml(r.eta || '—')}</b> · Use by: <b>${r.use_by ? displayDate(r.use_by) : '—'}</b> · PIN <span class="pin">${escapeHtml(r.pin)}</span></div>
+        ${r.notes ? `<div class="meta dim">Note: ${escapeHtml(r.notes)}</div>` : ''}
+        ${r.map_url ? `<div class="meta dim">Map: ${escapeHtml(r.map_url)}</div>` : ''}
+      </div>
+      <div class="tick">collected<br><span></span></div>
+    </div>`).join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run sheet — ${escapeHtml(leader.name)} — ${new Date().toLocaleDateString('en-GB')}</title>
+<style>
+ body{font-family:Inter,system-ui,sans-serif;margin:0;background:#fdfbf7;color:#1c1917}
+ .sheet{max-width:760px;margin:20px auto;background:#fff;border:1px solid #e7e5e4;border-radius:16px;overflow:hidden}
+ .top{background:#064e3b;color:#fff;padding:20px 24px}
+ .top h1{margin:0;font-size:18px}
+ .top p{margin:4px 0 0;font-size:12px;opacity:.85}
+ .body{padding:18px 24px}
+ .stop{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px dashed #d6d3d1}
+ .stop:last-child{border-bottom:0}
+ .num{width:26px;height:26px;border-radius:8px;background:#064e3b;color:#fff;font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+ .body2,.body{flex:1}
+ .title{font-size:14px;font-weight:800}
+ .title span{font-family:ui-monospace,monospace;font-size:12px;color:#78716c;font-weight:600}
+ .meta{font-size:11px;color:#57534e;margin-top:2px}
+ .dim{color:#a8a29e}
+ .pin{font-family:ui-monospace,monospace;font-weight:800;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:6px;padding:1px 6px;color:#065f46}
+ .tick{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:#a8a29e;text-align:center;flex:0 0 auto}
+ .tick span{display:block;width:18px;height:18px;border:1.5px solid #d6d3d1;border-radius:4px;margin:4px auto 0}
+ .foot{padding:14px 24px 20px;font-size:11px;color:#78716c;border-top:1px solid #f5f5f4}
+ .empty{padding:30px 0;text-align:center;color:#a8a29e;font-size:12px}
+ @media print{body{background:#fff}.sheet{border:0;margin:0}.top{background:#064e3b !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="sheet">
+  <div class="top">
+    <h1>Pickup run sheet — ${escapeHtml(leader.org || leader.name)}</h1>
+    <p>${escapeHtml(leader.name)} · partner #${leader.code} · ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${rows.length} stop${rows.length === 1 ? '' : 's'} · ${Math.round(totalKg)} kg</p>
+  </div>
+  <div class="body">${card || '<div class="empty">No accepted pickups waiting. Accept a request in the app and it appears here.</div>'}</div>
+  <div class="foot">Tick each stop when the food is in the van, then confirm the handover in the app with a photo. The kitchen sees the same confirmation.</div>
+</div></body></html>`;
+}
+
+function publicImpactHtml() {
+  const totals = db.prepare(`
+    SELECT
+      COALESCE(SUM(CASE WHEN stream = 'fresh'   AND status = 'Completed' THEN weight_kg END), 0) AS fresh,
+      COALESCE(SUM(CASE WHEN stream = 'spoiled' AND status = 'Completed' THEN weight_kg END), 0) AS compost,
+      COUNT(CASE WHEN status = 'Completed' THEN 1 END) AS completed,
+      COUNT(CASE WHEN status = 'Pending Pickup' THEN 1 END) AS pending
+    FROM donations`).get();
+  const kitchens = db.prepare("SELECT COUNT(*) c FROM fighters").get().c;
+  const partners = db.prepare("SELECT COUNT(*) c FROM leaders WHERE status = 'approved' AND is_master = 0").get().c;
+  const top = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Completed' GROUP BY d.fighter_id ORDER BY SUM(d.weight_kg) DESC LIMIT 5`).all();
+  const recent = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Completed' ORDER BY d.completed_at DESC LIMIT 8`).all();
+  const meals = Math.round(totals.fresh * 2.5);
+  const co2 = Math.round((totals.fresh + totals.compost) * 2.4);
+  const card = (big, label, sub) => `<div class="card"><b>${big}</b><span>${label}</span><i>${sub}</i></div>`;
+  const rows = recent.map((r) => `<div class="row"><div><b>${escapeHtml(r.items_desc)}</b><span>${escapeHtml(r.fighter_name)} · ${escapeHtml(r.leader_name)} · ${displayDate(r.completed_at || r.created_at)}</span></div><em>${r.weight_kg} kg</em></div>`).join('');
+  const topRows = top.map((r, i) => `<div class="row"><div><b>${i + 1}. ${escapeHtml(r.fighter_name)}</b><span>${escapeHtml(r.fighter_category || 'kitchen')} · ${escapeHtml(String(r.pickup_location || 'Cairo').split(',').slice(-2).join(',').trim())}</span></div><em>${Math.round(r.weight_kg)} kg</em></div>`).join('');
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="60">
+<title>SufraGreen — live impact</title>
+<style>
+ :root{--ink:#1c1917;--green:#064e3b;--amber:#d97706;--paper:#fdfbf7}
+ *{box-sizing:border-box}
+ body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;background:var(--paper);color:var(--ink)}
+ .hero{background:var(--green);color:#fff;padding:34px 22px 30px}
+ .wrap{max-width:860px;margin:0 auto}
+ .hero h1{margin:0;font-size:26px;letter-spacing:-.4px}
+ .hero p{margin:8px 0 0;font-size:13px;opacity:.85;max-width:560px;line-height:1.6}
+ .live{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);
+   border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;margin-bottom:14px}
+ .dot{width:7px;height:7px;border-radius:50%;background:#34d399;box-shadow:0 0 0 3px rgba(52,211,153,.25)}
+ main{padding:22px}
+ .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+ @media (max-width:640px){.grid{grid-template-columns:repeat(2,1fr)}}
+ .card{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:14px;min-height:106px}
+ .card b{display:block;font-size:22px;color:var(--green);letter-spacing:-.5px;white-space:nowrap}
+ .card span{display:block;font-size:10px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#78716c;margin-top:2px}
+ .card i{display:block;font-size:11px;color:#a8a29e;font-style:normal;margin-top:4px}
+ h2{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:#78716c;margin:0 0 10px}
+ .panel{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:6px 14px;margin-bottom:22px}
+ .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid #f5f5f4}
+ .row:last-child{border-bottom:0}
+ .row b{display:block;font-size:13px}
+ .row span{display:block;font-size:11px;color:#78716c;margin-top:2px}
+ .row em{font-style:normal;font-family:ui-monospace,monospace;font-weight:700;font-size:13px;color:var(--green)}
+ footer{padding:0 22px 34px;color:#a8a29e;font-size:11px;line-height:1.7}
+ a{color:var(--green)}
+</style></head><body>
+<div class="hero"><div class="wrap">
+  <span class="live"><span class="dot"></span> LIVE NETWORK NUMBERS</span>
+  <h1>Food rescued from commercial kitchens</h1>
+  <p>SufraGreen connects restaurants, hotels, bakeries and caterers with charities and compost partners, so edible surplus feeds people and scraps become soil. This page updates itself.</p>
+</div></div>
+<main class="wrap">
+  <div class="grid">
+    ${card(Math.round(totals.fresh + totals.compost).toLocaleString() + ' kg', 'Surplus diverted', 'fresh ' + Math.round(totals.fresh) + ' kg · scraps ' + Math.round(totals.compost) + ' kg')}
+    ${card(meals.toLocaleString(), 'Meals provided', 'from fresh surplus')}
+    ${card(co2.toLocaleString() + ' kg', 'CO₂e avoided', 'per kg diverted')}
+    ${card(String(totals.completed), 'Completed handovers', totals.pending + ' in progress')}
+    ${card(String(kitchens), 'Commercial kitchens', 'restaurants · hotels · bakeries')}
+    ${card(String(partners), 'Charity & compost partners', 'approved by the network')}
+  </div>
+  <h2>Top rescuing kitchens</h2>
+  <div class="panel">${topRows || '<div class="row"><span>No completed pickups yet.</span></div>'}</div>
+  <h2>Latest rescues</h2>
+  <div class="panel">${rows || '<div class="row"><span>Nothing completed yet.</span></div>'}</div>
+</main>
+<footer class="wrap">Figures are computed live from completed handovers recorded in SufraGreen. A meal is counted as 2.5 kg of fresh surplus, and CO₂e as 2.4 kg avoided per kg diverted.</footer>
+</body></html>`;
+}
+
+function receiptHtml(f, month, rows, freshKg, compKg) {
+  const meals = Math.round(freshKg * 2.5);
+  const co2 = Math.round((freshKg + compKg) * 2.4);
+  const label = new Date(month + '-01T00:00:00').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+  const ref = 'SG-' + f.code + '-' + month.replace('-', '');
+  const line = (r) => `<tr><td>${r.id}</td><td>${displayDate(r.created_at)}</td><td>${r.stream === 'fresh' ? 'Fresh surplus' : 'Organic scraps'}</td><td>${escapeHtml(r.items_desc)}</td><td class="r">${r.weight_kg} kg</td></tr>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SufraGreen — ${escapeHtml(f.name)} — ${label}</title>
+<style>
+ body{font-family:Inter,system-ui,sans-serif;margin:0;background:#fdfbf7;color:#1c1917}
+ .sheet{max-width:760px;margin:24px auto;background:#fff;border:1px solid #e7e5e4;border-radius:16px;overflow:hidden}
+ .top{background:#064e3b;color:#fff;padding:22px 26px}
+ .top h1{margin:0;font-size:19px;letter-spacing:.2px}
+ .top p{margin:4px 0 0;font-size:12px;opacity:.85}
+ .body{padding:22px 26px}
+ h2{font-size:14px;margin:0 0 12px;color:#065f46;text-transform:uppercase;letter-spacing:.08em}
+ .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:18px}
+ .card{border:1px solid #e7e5e4;border-radius:12px;padding:12px}
+ .card b{display:block;font-size:20px}
+ .card span{font-size:11px;color:#78716c;text-transform:uppercase;letter-spacing:.06em}
+ table{width:100%;border-collapse:collapse;font-size:12px}
+ th,td{text-align:left;padding:7px 6px;border-bottom:1px solid #f5f5f4}
+ th{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#78716c}
+ td.r,th.r{text-align:right}
+ .foot{padding:16px 26px 24px;font-size:11px;color:#78716c;border-top:1px solid #f5f5f4}
+ .pill{display:inline-block;background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0;border-radius:999px;padding:2px 9px;font-size:10px;font-weight:700}
+ @media print{body{background:#fff}.sheet{border:0;margin:0}.top{background:#064e3b !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="sheet">
+  <div class="top"><h1>SufraGreen — Monthly Food Rescue Receipt</h1><p>${escapeHtml(f.name)} · ${escapeHtml(f.neighborhood || 'Cairo')} · Kitchen code #${f.code}</p></div>
+  <div class="body">
+    <h2>${label}</h2>
+    <div class="grid">
+      <div class="card"><b>${Math.round(freshKg + compKg)} kg</b><span>Surplus diverted</span></div>
+      <div class="card"><b>${meals}</b><span>Meals provided</span></div>
+      <div class="card"><b>${co2} kg</b><span>CO₂e avoided</span></div>
+    </div>
+    <table><thead><tr><th>Shipment</th><th>Date</th><th>Stream</th><th>Items</th><th class="r">Weight</th></tr></thead><tbody>
+      ${rows.length ? rows.map(line).join('') : '<tr><td colspan="5" style="color:#a8a29e">No completed pickups in this month.</td></tr>'}
+    </tbody></table>
+  </div>
+  <div class="foot">
+    <span class="pill">Verified</span> &nbsp; Reference ${ref} · ${rows.length} pickup${rows.length === 1 ? '' : 's'} ·
+    Generated by SufraGreen on ${new Date().toLocaleDateString('en-GB')}.<br>
+    Figures are computed from completed handovers recorded in the SufraGreen platform (meal = 2.5 kg fresh surplus, CO₂e = 2.4 kg per kg diverted).
+  </div>
+</div></body></html>`;
+}
+
+function escapeHtml(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// ---------- static ----------
+function serveStatic(req, res, url) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel === '/' || rel === '') rel = '/index.html';
+  const file = path.join(PUBLIC_DIR, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
+  if (!file.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'Forbidden' });
+  fs.readFile(file, (err, buf) => {
+    if (err) {
+      // أي مسار غير موجود يرجّع الواجهة (SPA)
+      return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
+        if (e2) return json(res, 404, { error: 'Not found' });
+        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+        res.end(html);
+      });
+    }
+    const ext = path.extname(file).toLowerCase();
+    res.writeHead(200, {
+      'Content-Type': MIME[ext] || 'application/octet-stream',
+      'Content-Length': buf.length,
+      'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600'
+    });
+    res.end(buf);
+  });
+}
+
+const startedAt = Date.now();
+
+function healthPayload() {
+  let dbOk = true, dbError = null;
+  try { db.prepare('SELECT 1').get(); } catch (e) { dbOk = false; dbError = e.message; }
+  let writable = true;
+  try { fs.accessSync(DATA_DIR, fs.constants.W_OK); } catch (e) { writable = false; }
+  return {
+    ok: dbOk && writable,
+    version: VERSION,
+    uptimeSeconds: Math.round((Date.now() - startedAt) / 1000),
+    database: dbOk ? 'ok' : 'error',
+    databaseError: dbError,
+    dataDirWritable: writable,
+    adminPasswordIsPlaceholder: isPlaceholderPassword(),
+    now: new Date().toISOString()
+  };
+}
+
+function isPlaceholderPassword() {
+  const l = db.prepare('SELECT password_hash FROM leaders WHERE is_master = 1').get();
+  if (!l || !l.password_hash) return true;
+  return verifyPassword(PLACEHOLDER_PASS, l.password_hash);
+}
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const t0 = Date.now();
+  for (const [k, v] of Object.entries(securityHeaders(req))) res.setHeader(k, v);
+  res.on('finish', () => {
+    if (CFG.logLevel === 'silent' || url.pathname.startsWith('/vendor/') || url.pathname.startsWith('/fonts/')) return;
+    if (CFG.logLevel === 'debug' || res.statusCode >= 400 || url.pathname.startsWith('/api/')) {
+      console.log(`${new Date().toISOString()} ${req.method} ${url.pathname} ${res.statusCode} ${Date.now() - t0}ms`);
+    }
+  });
+  try {
+    if (url.pathname === '/api/health') return json(res, 200, healthPayload());
+    if (overRateLimit(req)) {
+      res.setHeader('Retry-After', '60');
+      return json(res, 429, { error: 'Too many requests. Slow down and try again in a minute.' });
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !sameOrigin(req)) {
+      return json(res, 403, { error: 'Cross-site request blocked.' });
+    }
+    if (url.pathname === '/impact') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(publicImpactHtml());
+    }
+    if (url.pathname === '/admin/analytics') {
+      const s = getSession(req);
+      if (!s || s.role !== 'admin') {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end('<!DOCTYPE html><meta charset="utf-8"><title>SufraGreen</title>' +
+          '<body style="font-family:system-ui;padding:40px;color:#1c1917"><h1 style="font-size:20px">Admins only</h1>' +
+          '<p style="font-size:13px;color:#78716c">Sign in as a Master Admin in the app, then open this page again.</p>' +
+          '<a href="/" style="font-size:13px;color:#064e3b">Back to SufraGreen</a></body>');
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(adminAnalyticsHtml());
+    }
+    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
+    return serveStatic(req, res, url);
+  } catch (err) {
+    const status = err && err.status ? err.status : 500;
+    if (status >= 500) console.error('[api]', req.method, url.pathname, err);
+    if (!res.headersSent) json(res, status, { error: (err && err.message) || 'Server error' });
+  }
+});
+
+ensureMasterAdmin();
+const inserted = seedIfEmpty();
+const pwState = syncAdminPassword();
+sweepSessions();
+setInterval(sweepSessions, 36e5).unref();
+
+let shuttingDown = false;
+function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\n  ${signal} received — closing server…`);
+  server.close(() => {
+    try { db.close(); } catch (e) {}
+    console.log('  Closed. Bye.');
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 8000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (e) => console.error('[unhandledRejection]', e));
+process.on('uncaughtException', (e) => {
+  console.error('[uncaughtException]', e);
+  shutdown('uncaughtException');
+});
+
+server.listen(PORT, () => {
+  const line = '─'.repeat(46);
+  console.log(`\n  🌿 SufraGreen — server running`);
+  console.log(`  ${line}`);
+  console.log(`  Open:      http://localhost:${PORT}`);
+  console.log(`  Database:  ${require('./db').DB_FILE}`);
+  console.log(`  Admin:     ${MASTER_EMAIL}`);
+  if (pwState && pwState.usingPlaceholder) {
+    console.log(`  Password:  CHANGE_ME  ← set SG_ADMIN_PASSWORD before the first run!`);
+  } else {
+    console.log(`  Password:  from SG_ADMIN_PASSWORD`);
+  }
+  console.log(`  Admin code: ${MASTER_CODE}`);
+  console.log(`  ${line}\n`);
+  if (inserted) console.log('  Demo data loaded (SG_SEED_DEMO=1).\n');
+  else console.log('  Empty system: no demo kitchens or partners. `npm run seed` if you want demo data.\n');
+});

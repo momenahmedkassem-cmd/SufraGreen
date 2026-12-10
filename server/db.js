@@ -1,0 +1,285 @@
+'use strict';
+// قاعدة البيانات: SQLite مدمجة في Node — ملف واحد في data/
+const path = require('node:path');
+const fs = require('node:fs');
+const { DatabaseSync } = require('node:sqlite');
+
+const DATA_DIR = process.env.SG_DATA_DIR || path.join(__dirname, '..', 'data');
+const DB_FILE = path.join(DATA_DIR, 'sufragreen.db');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+
+const db = new DatabaseSync(DB_FILE);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS fighters (
+  id            TEXT PRIMARY KEY,
+  code          TEXT NOT NULL UNIQUE,
+  category      TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  neighborhood  TEXT,
+  address       TEXT,
+  map_url       TEXT,
+  total_kg      REAL NOT NULL DEFAULT 0,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS leaders (
+  id            TEXT PRIMARY KEY,
+  code          TEXT UNIQUE,
+  name          TEXT NOT NULL,
+  org           TEXT,
+  specialty     TEXT NOT NULL CHECK (specialty IN ('charity','compost','both')),
+  neighborhood  TEXT,
+  phone         TEXT,
+  is_master     INTEGER NOT NULL DEFAULT 0,
+  is_admin      INTEGER NOT NULL DEFAULT 0,
+  status        TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('approved','rejected','suspended')),
+  email         TEXT,
+  password_hash TEXT,
+  approved_at   TEXT,
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS leader_requests (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  org           TEXT NOT NULL,
+  specialty     TEXT NOT NULL CHECK (specialty IN ('charity','compost','both')),
+  neighborhood  TEXT,
+  phone         TEXT,
+  status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS donations (
+  id             TEXT PRIMARY KEY,
+  fighter_id     TEXT NOT NULL REFERENCES fighters(id),
+  leader_id      TEXT NOT NULL REFERENCES leaders(id),
+  stream         TEXT NOT NULL CHECK (stream IN ('fresh','spoiled')),
+  items_desc     TEXT NOT NULL,
+  weight_kg      REAL NOT NULL CHECK (weight_kg > 0),
+  pickup_location TEXT,
+  map_url        TEXT,
+  notes          TEXT,
+  pin            TEXT NOT NULL,
+  status         TEXT NOT NULL DEFAULT 'Pending Pickup'
+                 CHECK (status IN ('Pending Pickup','Accepted','Completed','Declined','Expired')),
+  safety_ok      INTEGER NOT NULL DEFAULT 0,
+  eta            TEXT,
+  accepted_at    TEXT,
+  decline_reason TEXT,
+  use_by         TEXT,
+  allergens      TEXT,
+  dietary        TEXT,
+  created_at     TEXT NOT NULL,
+  completed_at   TEXT,
+  proof_path     TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token        TEXT PRIMARY KEY,
+  role         TEXT NOT NULL CHECK (role IN ('fighter','leader','admin')),
+  ref_id       TEXT,
+  created_at   TEXT NOT NULL,
+  expires_at   TEXT NOT NULL,
+  last_seen_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS schedules (
+  id           TEXT PRIMARY KEY,
+  fighter_id   TEXT NOT NULL REFERENCES fighters(id),
+  leader_id    TEXT NOT NULL REFERENCES leaders(id),
+  stream       TEXT NOT NULL CHECK (stream IN ('fresh','spoiled')),
+  items_desc   TEXT NOT NULL,
+  weight_kg    REAL NOT NULL CHECK (weight_kg > 0),
+  at_hour      INTEGER NOT NULL CHECK (at_hour BETWEEN 0 AND 23),
+  days         TEXT NOT NULL DEFAULT 'daily' CHECK (days IN ('daily','weekdays','weekends')),
+  active       INTEGER NOT NULL DEFAULT 1,
+  last_run     TEXT,
+  created_at   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  audience    TEXT NOT NULL CHECK (audience IN ('fighter','leader','admin')),
+  ref_id      TEXT,
+  kind        TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  body        TEXT,
+  donation_id TEXT,
+  read_at     TEXT,
+  created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_notif_audience ON notifications(audience, ref_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip         TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_attempts_ip ON auth_attempts(ip, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS audit_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor      TEXT,
+  action     TEXT NOT NULL,
+  entity     TEXT,
+  entity_id  TEXT,
+  created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
+CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
+CREATE INDEX IF NOT EXISTS idx_donations_use_by ON donations(use_by);
+
+CREATE TABLE IF NOT EXISTS shipment_messages (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  donation_id TEXT NOT NULL REFERENCES donations(id),
+  author_role TEXT NOT NULL CHECK (author_role IN ('fighter','leader','admin')),
+  author_id   TEXT NOT NULL,
+  author_name TEXT NOT NULL,
+  body        TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_messages_donation ON shipment_messages(donation_id, id);
+`);
+
+// ترقية قاعدة بيانات قديمة: الشحنات بقت ليها دورة حياة (قبول/رفض) وإقرار سلامة غذائية
+(function migrate() {
+  const cols = db.prepare('PRAGMA table_info(donations)').all().map((c) => c.name);
+  if (!cols.includes('eta')) {
+    db.exec(`
+      CREATE TABLE donations_v2 (
+        id             TEXT PRIMARY KEY,
+        fighter_id     TEXT NOT NULL REFERENCES fighters(id),
+        leader_id      TEXT NOT NULL REFERENCES leaders(id),
+        stream         TEXT NOT NULL CHECK (stream IN ('fresh','spoiled')),
+        items_desc     TEXT NOT NULL,
+        weight_kg      REAL NOT NULL CHECK (weight_kg > 0),
+        pickup_location TEXT,
+        map_url        TEXT,
+        notes          TEXT,
+        pin            TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'Pending Pickup'
+                       CHECK (status IN ('Pending Pickup','Accepted','Completed','Declined')),
+        safety_ok      INTEGER NOT NULL DEFAULT 0,
+        eta            TEXT,
+        accepted_at    TEXT,
+        decline_reason TEXT,
+        created_at     TEXT NOT NULL,
+        completed_at   TEXT
+      );
+      INSERT INTO donations_v2 (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, created_at, completed_at)
+        SELECT id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, created_at, completed_at FROM donations;
+      DROP TABLE donations;
+      ALTER TABLE donations_v2 RENAME TO donations;
+      CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
+    `);
+  }
+  const dcols = db.prepare('PRAGMA table_info(donations)').all().map((c) => c.name);
+  if (!dcols.includes('proof_path')) {
+    db.exec('ALTER TABLE donations ADD COLUMN proof_path TEXT;');
+  }
+  const lcols = db.prepare('PRAGMA table_info(leaders)').all().map((c) => c.name);
+  if (!lcols.includes('is_admin')) {
+    db.exec("ALTER TABLE leaders ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;");
+    db.exec("UPDATE leaders SET is_admin = 1 WHERE is_master = 1;");
+  }
+  // صلاحية الأكل: وقت "يُستهلك قبل" + مسببات الحساسية + التصنيف الغذائي + حالة منتهي
+  const dcols3 = db.prepare('PRAGMA table_info(donations)').all().map((c) => c.name);
+  if (!dcols3.includes('use_by')) {
+    db.exec(`
+      CREATE TABLE donations_v3 (
+        id             TEXT PRIMARY KEY,
+        fighter_id     TEXT NOT NULL REFERENCES fighters(id),
+        leader_id      TEXT NOT NULL REFERENCES leaders(id),
+        stream         TEXT NOT NULL CHECK (stream IN ('fresh','spoiled')),
+        items_desc     TEXT NOT NULL,
+        weight_kg      REAL NOT NULL CHECK (weight_kg > 0),
+        pickup_location TEXT,
+        map_url        TEXT,
+        notes          TEXT,
+        pin            TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'Pending Pickup'
+                       CHECK (status IN ('Pending Pickup','Accepted','Completed','Declined','Expired')),
+        safety_ok      INTEGER NOT NULL DEFAULT 0,
+        eta            TEXT,
+        accepted_at    TEXT,
+        decline_reason TEXT,
+        use_by         TEXT,
+        allergens      TEXT,
+        dietary        TEXT,
+        created_at     TEXT NOT NULL,
+        completed_at   TEXT,
+        proof_path     TEXT
+      );
+      INSERT INTO donations_v3 (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, eta, accepted_at, decline_reason, created_at, completed_at, proof_path)
+        SELECT id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, eta, accepted_at, decline_reason, created_at, completed_at, proof_path FROM donations;
+      DROP TABLE donations;
+      ALTER TABLE donations_v3 RENAME TO donations;
+      CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_use_by ON donations(use_by);
+    `);
+  }
+  // سعة الشريك اليومية: قد إيه بيقدر يستقبل في اليوم (0 = مفتوح)
+  // جلسات: آخر ظهور (لقفل الجلسة الخاملة) — التوكن بيتخزن كـ hash
+  const scols = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
+  if (!scols.includes('last_seen_at')) {
+    db.exec('ALTER TABLE sessions ADD COLUMN last_seen_at TEXT;');
+    // الجلسات القديمة كانت بتخزن التوكن نفسه — بنلغيها كلها عند الترقية
+    db.exec('DELETE FROM sessions;');
+  }
+
+  const lcols2 = db.prepare('PRAGMA table_info(leaders)').all().map((c) => c.name);
+  if (!lcols2.includes('capacity_kg_day')) {
+    db.exec('ALTER TABLE leaders ADD COLUMN capacity_kg_day REAL NOT NULL DEFAULT 0;');
+    db.exec('ALTER TABLE leaders ADD COLUMN capacity_note TEXT;');
+  }
+})();
+
+function audit(actor, action, entity, entityId) {
+  db.prepare('INSERT INTO audit_log (actor, action, entity, entity_id, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(actor || null, action, entity || null, entityId || null, new Date().toISOString());
+}
+
+// أكواد متتالية بالشكل اللي التصميم بيستخدمه: F-101, L-001, REQ-501, DON-901
+function nextId(table, prefix, start, pad = 0) {
+  const rows = db.prepare(`SELECT id FROM ${table} WHERE id LIKE ?`).all(`${prefix}%`);
+  let max = start - 1;
+  for (const r of rows) {
+    const n = Number(String(r.id).slice(prefix.length));
+    if (Number.isFinite(n) && n > max) max = n;
+  }
+  return `${prefix}${String(max + 1).padStart(pad, '0')}`;
+}
+
+function uniqueCode() {
+  for (let i = 0; i < 500; i++) {
+    const code = String(10000 + Math.floor(Math.random() * 90000));
+    const a = db.prepare('SELECT 1 FROM fighters WHERE code = ?').get(code);
+    const b = db.prepare('SELECT 1 FROM leaders WHERE code = ?').get(code);
+    if (!a && !b) return code;
+  }
+  throw new Error('تعذّر توليد كود فريد');
+}
+
+function notify(audience, refId, kind, title, body, donationId) {
+  db.prepare(`INSERT INTO notifications (audience, ref_id, kind, title, body, donation_id, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(audience, refId || null, kind, title, body || null, donationId || null, new Date().toISOString());
+}
+
+const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
+module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode };

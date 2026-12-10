@@ -1,0 +1,492 @@
+/* =====================================================================
+   SufraGreen — تبديل اللغة (عربي / إنجليزي)
+   التصميم الأصلي ما بيتغيرش: الطبقة دي بترجم النصوص في مكانها وبتقلب
+   اتجاه الصفحة لليمين، وبتفضل شغالة مع كل إعادة رسم.
+   ===================================================================== */
+(function () {
+  'use strict';
+
+  var KEY = 'sg_lang';
+  var lang = 'en';
+  try { lang = localStorage.getItem(KEY) === 'ar' ? 'ar' : 'en'; } catch (e) {}
+
+  var AR = {
+    /* ---------- شاشات ورسائل أضيفت مع نسخة الإنتاج ---------- */
+    'Account security': 'أمان الحساب',
+    'Change the Master Admin password and sign out every other device.': 'غيّر كلمة سر الأدمن الرئيسي واقفل أي جهاز تاني.',
+    'Current password': 'كلمة السر الحالية',
+    'New password (10+ chars)': 'كلمة سر جديدة (١٠ حروف على الأقل)',
+    'Change password': 'تغيير كلمة السر',
+    'Sign out everywhere': 'خروج من كل الأجهزة',
+    'Every other device is signed out. This one stays in.': 'كل الأجهزة التانية بتتقفل، والجهاز ده بيفضل داخل.',
+    'You are still using the placeholder password (CHANGE_ME). Set a real one before you go live.': 'لسه على كلمة السر الافتراضية (CHANGE_ME). حدّد واحدة حقيقية قبل الإطلاق.',
+    'Sign in to send food': 'سجّل دخول عشان تبعت أكل',
+    "Enter your kitchen's 5-digit code. First time here? Create your kitchen below and you get one.": 'اكتب كود مطبخك (٥ أرقام). أول مرة؟ سجّل مطبخك من تحت وهتاخد كود.',
+    'Sign in': 'دخول',
+    'No kitchens yet': 'مفيش مطابخ لسه',
+    'This is a fresh system. A kitchen registers once and gets its own 5-digit code — after that it can send food in three taps.': 'النظام جديد وفاضي. المطبخ بيسجّل مرة واحدة وبياخد كوده، وبعدها بيبعت الأكل في ٣ ضغطات.',
+    'Register the first kitchen': 'سجّل أول مطبخ',
+    'No partners yet': 'مفيش جمعيات لسه',
+    'Charities and compost partners apply from the landing page; you approve them here and the system issues their code.': 'الجمعيات وشركاء الكمبوست بيقدّموا من الصفحة الرئيسية؛ انت بتعتمدهم هنا والنظام بيطلع لهم الكود.',
+    'The code is 5 digits.': 'الكود ٥ أرقام.',
+    'Use at least 10 characters.': 'استخدم ١٠ حروف على الأقل.',
+    'Password changed. Other sessions signed out.': 'اتغيرت كلمة السر، وكل الجلسات التانية اتقفلت.',
+    'Signed out everywhere else.': 'اتقفلت كل الأجهزة التانية.',
+    'Standing pickup saved.': 'الجدول الدائم اتحفظ.',
+    'Standing pickup removed.': 'الجدول الدائم اتشال.',
+    'Daily capacity saved.': 'السعة اليومية اتحفظت.',
+    'Pickup declined — the kitchen is notified.': 'الاستلام اترفض — المطبخ اتبلغ.',
+    'Nothing waiting. New shipments from kitchens will appear here.': 'مفيش حاجة مستنية. الشحنات الجديدة من المطابخ هتظهر هنا.',
+    'No admins yet.': 'مفيش أدمنة لسه.',
+    'Loading…': 'بيحمّل…',
+    'Uploading handover photo…': 'بيرفع صورة التسليم…',
+    'Could not read that image.': 'مقدرناش نقرا الصورة دي.',
+    'Handover completed with photo proof.': 'التسليم اتأكد بالصورة.',
+    'Handover completed.': 'التسليم اتأكد.',
+    'Admin added.': 'الأدمن اتضاف.',
+    'Partner suspended.': 'الجمعية اتوقفت.',
+    'Partner reactivated.': 'الجمعية رجعت.',
+    'No capacity for this pickup': 'مفيش سعة للاستلام ده',
+    'Arabic / English': 'عربي / إنجليزي',
+    'Live impact page (public)': 'صفحة الأثر العامة',
+    'Sign out': 'خروج',
+    'Copy code': 'انسخ الكود',
+    'Activity log': 'سجل النشاط',
+    'Everything that happened in the system, newest first. Sign-ins, shipments, approvals and security changes.': 'كل اللي حصل في النظام، الأحدث الأول. دخول، شحنات، اعتمادات، وتغييرات أمنية.',
+    'Kitchens (CSV)': 'المطابخ (CSV)', 'Partners (CSV)': 'الجمعيات (CSV)',
+    'Nothing yet. The first sign-in or shipment will show up here.': 'لسه مفيش حاجة. أول دخول أو شحنة هتظهر هنا.',
+    'signed in as admin': 'دخل كأدمن', 'changed the admin password': 'غيّر كلمة سر الأدمن',
+    'reset the admin password (CLI)': 'عمل إعادة تعيين لكلمة السر (من السيرفر)',
+    'created an admin account': 'أنشأ حساب أدمن', 'created the owner account': 'أنشأ حساب المالك',
+    'registered a kitchen': 'سجّل مطبخ', 'kitchen signed in': 'مطبخ دخل',
+    'partner signed in': 'جمعية دخلت', 'applied as a partner': 'قدّم طلب انضمام كجمعية',
+    'approved a partner': 'اعتمد جمعية', 'rejected a partner application': 'رفض طلب انضمام',
+    'sent a shipment': 'بعت شحنة', 'accepted a pickup': 'قبل استلام',
+    'declined a pickup': 'رفض استلام', 'confirmed a handover': 'أكد التسليم',
+    'offer expired automatically': 'عرض انتهى تلقائيًا',
+    'standing pickup created a shipment': 'الجدول الدائم عمل شحنة',
+    'suspended a partner': 'أوقف جمعية', 'reactivated a partner': 'رجّع جمعية',
+    'loaded demo data': 'حمّل داتا تجريبية', 'wiped the database': 'مسح قاعدة البيانات',
+    'kitchen': 'مطبخ', 'partner': 'جمعية', 'admin': 'أدمن', 'system': 'النظام', 'schedule': 'الجدول',
+    'Charity': 'جمعية', 'Compost': 'كمبوست',
+    'Code copied': 'الكود اتنسخ',
+    'Partner performance': 'أداء الجمعيات',
+    'Who answers fast, who declines, and how much actually gets collected.': 'مين بيرد بسرعة، مين بيرفض، وقد إيه بيتجمع فعلًا.',
+    'Open analytics': 'افتح التحليلات',
+    'Download all shipments (CSV)': 'نزّل كل الشحنات (CSV)',
+    'No partners yet.': 'مفيش جمعيات لسه.',
+    'Suspend': 'إيقاف', 'Reactivate': 'تفعيل',
+    'Team & Access': 'الفريق والصلاحيات',
+    'Add another admin who can approve partners and watch the whole network.': 'ضيف أدمن تاني يعتمد الجمعيات ويتابع الشبكة كلها.',
+    'NAME': 'الاسم', 'EMAIL': 'الإيميل', 'PASSWORD (8+)': 'كلمة السر (٨+)',
+    'Add admin': 'ضيف أدمن',
+    'Approved Leaders': 'الجمعيات المعتمدة',
+    'Registered Fighters': 'المطابخ المسجلة',
+    'Pending Leader Requests': 'طلبات انضمام معلقة',
+    'No pending requests.': 'مفيش طلبات معلقة.',
+
+    /* ---------- الهيدر والغلاف ---------- */
+    'Reset': 'إعادة', 'Sign Out': 'خروج', 'Sign In': 'دخول', 'Sign In ': 'دخول ',
+    'Rescue Fresh Food & Compost Scraps': 'أنقذ الأكل الطازج وبواقي الخضار',
+    '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': '🍎 أكل طازج → جمعيات \u00a0•\u00a0 🍌 بواقي → كمبوست عضوي',
+    'Motion: On': 'الحركة: مفعّلة', 'Motion: Off': 'الحركة: موقوفة',
+    "I'm a Fighter": 'أنا مطبخ', "I'm a Leader": 'أنا جمعية', 'Master Admin': 'أدمن المنصة',
+    'Restaurants • Hotels • Bakeries — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
+    'Restaurants • Homes • Hotels — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
+    'Charity or Compost Leader — Open inbox, view map location & collect': 'جمعية أو كمبوست — افتح الوارد، شوف الموقع، واستلم',
+    'Momen Ahmed Kassem — Approve Leaders & issue 5-digit codes': 'مؤمن أحمد قاسم — اعتماد الجمعيات وإصدار الأكواد',
+    'Step 1 • Donors': 'خطوة ١ • المطابخ', 'Step 2 • Collectors': 'خطوة ٢ • الجمعيات',
+    'Enter 5-Digit Leader Code': 'اكتب كود الجمعية (٥ أرقام)',
+    'Verify': 'تحقق', 'Use': 'استخدم', 'Quick codes:': 'أكواد سريعة:',
+    '20455 (Charity)': '20455 (جمعية)', '30912 (Compost)': '30912 (كمبوست)',
+    'Admin': 'أدمن', 'MASTER': 'أساسي',
+
+    /* ---------- تابات المطبخ ---------- */
+    '1. Donate & Send Location': '١. تبرع وابعت الموقع',
+    '2. Kitchens': '٢. المطابخ',
+    '3. My Impact': '٣. أثري',
+    'Get Your 5-Digit Fighter Code': 'خد كود المطبخ (٥ أرقام)',
+    'Create Fighter & Get 5-Digit Code': 'سجّل المطبخ وخد الكود',
+    'Default Pickup Location': 'مكان الاستلام الافتراضي',
+    'Use My GPS': 'استخدم الـ GPS', 'Locating...': 'بيحدد الموقع...',
+    'Preview Map': 'معاينة الخريطة',
+    'Restaurant / Home / Hotel Name': 'اسم المطعم / الفندق / المخبز',
+    'Street address or Google Maps link': 'العنوان أو لينك جوجل ماب',
+    'Charity (Meals)': 'جمعية (وجبات)', 'Compost (Scraps)': 'كمبوست (بواقي)', 'Both Streams': 'الاتنين',
+    'Pickup Location (Sent to Leader)': 'مكان الاستلام (بيتبعت للجمعية)',
+    'Street address, landmark, or paste Google Maps link': 'العنوان أو علامة مميزة أو لينك جوجل ماب',
+    'Pickup window / gate notes (optional)': 'وقت الاستلام / ملاحظات البوابة (اختياري)',
+    'What are you donating? (e.g., 20 meals or 15kg fruit peels)': 'بتتبرع بإيه؟ (مثال: ٢٠ وجبة أو ١٥ كجم قشور فاكهة)',
+    'Weight (kg)': 'الوزن (كجم)',
+    'Fresh Edible Food': 'أكل طازج صالح', 'Community meals': 'وجبات للمحتاجين',
+    'Spoiled / Scraps': 'بواقي / تالف', 'Organic compost': 'كمبوست عضوي',
+    'No shipments yet.': 'مفيش شحنات لسه.',
+    'No shipments assigned to this code yet.': 'مفيش شحنات متعينة للكود ده لسه.',
+    'Map': 'خريطة', 'Msg': 'رسالة', 'Message': 'رسالة',
+    'Open map': 'افتح الخريطة', 'Open Map': 'افتح الخريطة', 'Open Location': 'افتح الموقع',
+    'Verify QR': 'تحقق QR', 'QR': 'QR',
+    'Handover QR, PIN & Pickup Map': 'كود التسليم والـ PIN والخريطة',
+    'Handover PIN': 'كود التسليم (PIN)',
+    'Confirm Pickup': 'تأكيد الاستلام', 'Close': 'إغلاق',
+    'Completed': 'مكتمل', '✓ Completed': '✓ مكتمل',
+    'Fighter:': 'المطبخ:', 'Leader:': 'الجمعية:', 'From': 'من',
+    'Message the other side': 'كلّم الطرف التاني',
+    'Photo': 'صورة',
+    'Messages': 'الرسائل', 'Send': 'إرسال', 'Type a message…': 'اكتب رسالة…',
+    'On my way.': 'في السكة.',
+    'Running about 10 minutes late.': 'متأخر حوالي ١٠ دقايق.',
+    'Can we pick it up earlier?': 'ينفع نستلم بدري؟',
+    'Food is packed and ready.': 'الأكل متغلف وجاهز.',
+    'Gate code is 4412, ask for the chef.': 'كود البوابة 4412، اسأل عن الشيف.',
+    'Please come to the loading dock.': 'تعالى على رصيف التحميل.',
+    'No messages yet. Say when you are coming, or share the gate code.': 'مفيش رسائل لسه. قول إمتى جاي أو ابعت كود البوابة.',
+
+    /* ---------- الجمعية ---------- */
+    'Apply as New Leader': 'طلب انضمام كجمعية',
+    'Switch Leader (5-Digit Code)': 'تغيير الجمعية (كود ٥ أرقام)',
+    'Master Admin Login': 'دخول أدمن المنصة',
+    'Password': 'كلمة السر', 'Email': 'الإيميل', 'Name': 'الاسم', 'Phone Number': 'رقم الموبايل',
+    'Your Full Name': 'اسمك بالكامل',
+    'Charity or Compost Facility Name': 'اسم الجمعية أو منشأة الكمبوست',
+    'Submit Leader Request': 'ابعت طلب الانضمام',
+    'Reviewed by Master Leader': 'بيتراجع من أدمن المنصة',
+    '✓ Submitted! Master Admin can now approve it.': '✓ تم الإرسال! الأدمن هيراجعه.',
+    'No pending requests.': 'مفيش طلبات معلقة.',
+    'Approve & Issue 5-Digit Code': 'اعتمد واصدر كود', 'Reject': 'رفض',
+    'Pickup requests waiting for you': 'طلبات استلام مستنية ردك',
+    'Accept with a pickup window so the kitchen knows when you arrive, or decline and the kitchen is notified instantly.':
+      'اقبل بميعاد عشان المطبخ يعرف توصل امتى، أو ارفض وبيوصل إشعار للمطبخ فورًا.',
+    'Accepted — ready to collect': 'مقبول — جاهز للاستلام',
+    'When you have the food, attach a photo of what you collected. The kitchen sees the same proof and the handover closes.':
+      'لما تستلم، ارفق صورة للحاجة اللي خدتها. المطبخ بيشوف نفس الإثبات والتسليم بيتقفل.',
+    'Complete handover with photo': 'أكمل التسليم بصورة',
+    'Complete without photo': 'أكمل من غير صورة',
+    'Accept pickup': 'اقبل الاستلام', 'Decline': 'رفض',
+    'Reason (optional)': 'السبب (اختياري)',
+    'Safety declared': 'إقرار سلامة', 'Safety not declared': 'من غير إقرار سلامة',
+    'Expired before pickup': 'انتهت قبل الاستلام', 'Closed automatically': 'اتقفلت تلقائيًا',
+    'These passed their use-by time before anyone answered, so the system closed them. Nothing was collected.':
+      'دي عدّى وقت صلاحيتها قبل ما حد يرد، فالنظام قفلها. محصلش استلام.',
+    'Daily capacity': 'السعة اليومية',
+    'Daily limit (kg, 0 = none)': 'الحد اليومي (كجم، ٠ = بدون حد)',
+    'Save capacity': 'احفظ السعة', 'Note for kitchens': 'ملاحظة للمطابخ',
+    'How much you can take in one day. Kitchens see the remaining room before they send, and a shipment that would go over it is stopped before it reaches you.':
+      'بتقدر تستقبل كام في اليوم. المطابخ بتشوف الباقي قبل ما تبعت، وأي شحنة هتعدي الحد بتتوقف قبل ما توصلك.',
+    'Driver run sheet': 'ورقة مشوار السواق',
+    'One printable page with every accepted pickup: address, window, use-by, PIN and a tick box per stop. Hand it to the driver instead of screenshots on WhatsApp.':
+      'صفحة واحدة للطباعة فيها كل استلام مقبول: العنوان، الميعاد، آخر وقت للصلاحية، الـ PIN، وخانة تأكيد لكل وقفة. اديها للسواق بدل السكرين شوتس.',
+    'Standing pickup': 'استلام ثابت يومي',
+    'Same surplus every day? Set it once and SufraGreen creates the shipment for you at that hour, so your team never has to remember.':
+      'نفس الفائض كل يوم؟ ظبطها مرة والسيرفر بيعمل الشحنة لوحده في الميعاد، وفريقك مش محتاج يفتكر.',
+    'What you usually have': 'اللي بيبقى عندك عادة',
+    'End-of-day bread trays': 'صواني عيش آخر اليوم',
+    'Kg': 'كجم', 'Stream': 'النوع', 'Hour': 'الساعة', 'Days': 'الأيام', 'Partner code': 'كود الجمعية',
+    'Save standing pickup': 'احفظ الاستلام الثابت',
+    'Pause': 'إيقاف مؤقت', 'Resume': 'تشغيل', 'Delete': 'مسح',
+    'Every day': 'كل يوم', 'Sun–Thu': 'الحد–الخميس', 'Fri–Sat': 'الجمعة–السبت',
+    'Fresh': 'طازج', 'Scraps': 'بواقي',
+
+    /* ---------- الأثر ---------- */
+    'Surplus diverted': 'فائض اتوجه', 'Meals provided': 'وجبات اتقدمت',
+    'CO₂e avoided': 'انبعاثات اتجنبناها', 'Completed pickups': 'استلامات مكتملة',
+    'From fresh surplus': 'من الفائض الطازج', 'Every kg counts': 'كل كيلو بيفرق',
+    'Monthly rescued volume': 'اللي اتلم كل شهر',
+    'Kilograms collected from your kitchen, last six months.': 'الكيلوهات اللي اتلمت من مطبخك في آخر ٦ شهور.',
+    'Recent pickups': 'آخر الاستلامات',
+    'Monthly impact receipt': 'إيصال الأثر الشهري',
+    'A printable one-page record of everything collected from your kitchen — useful for CSR reporting and tax files.':
+      'صفحة واحدة قابلة للطباعة بكل اللي اتلم من مطبخك — تفيد في تقارير المسؤولية الاجتماعية والملفات الضريبية.',
+    'Open receipt': 'افتح الإيصال',
+    'No history yet.': 'مفيش سجل لسه.', 'No completed pickups yet.': 'مفيش استلامات مكتملة لسه.',
+
+    /* ---------- صندوق السلامة والصلاحية ---------- */
+    'Safe to eat until': 'آمن للأكل لحد',
+    'Allergens in this food': 'مسببات الحساسية',
+    'Suitable for': 'مناسب لـ', 'from now': 'من دلوقتي',
+    'Nuts': 'مكسرات', 'Dairy': 'ألبان', 'Gluten': 'جلوتين', 'Eggs': 'بيض',
+    'Fish': 'سمك', 'Soy': 'صويا', 'Sesame': 'سمسم',
+    'Halal': 'حلال', 'Vegetarian': 'نباتي', 'Vegan': 'نباتي صرف',
+    'Partners see these before they accept. If nobody answers before the use-by time, the offer closes itself so no old food stays in circulation.':
+      'الجمعية بتشوف دي قبل ما تقبل. لو محدش رد قبل ميعاد الصلاحية، العرض بيتقفل لوحده عشان مفيش أكل قديم يفضل داير.',
+    'Food-safety declaration.': 'إقرار السلامة الغذائية.',
+    'Fresh surplus was kept at safe temperature, untouched by guests, and packed in sealed food-grade containers. Scraps are free of glass, plastic and chemicals.':
+      'الفائض الطازج اتخزن في درجة حرارة آمنة، ملوش دعوة بالضيوف، ومتغلف في علب محكمة. البواقي خالية من الزجاج والبلاستيك والكيماويات.',
+
+    /* ---------- الأدمن ---------- */
+    'Add another admin who can approve partners and watch the whole network.':
+      'ضيف أدمن تاني يقدر يعتمد الشركاء ويتابع الشبكة كلها.',
+    'Add admin': 'ضيف أدمن', 'Password (8+)': 'كلمة السر (٨+)',
+    'Partner performance': 'أداء الشركاء',
+    'Who answers fast, who declines, and how much actually gets collected.':
+      'مين بيرد بسرعة، مين بيرفض، وقد إيه بيتلم فعلًا.',
+    'Download all shipments (CSV)': 'نزّل كل الشحنات (CSV)',
+    'Open analytics': 'افتح التحليلات',
+    'Suspend': 'إيقاف', 'Reactivate': 'تفعيل',
+    'Nada Fathy': 'ندى فتحي',
+    'Notifications': 'الإشعارات',
+    'Nothing yet. Accept, decline and handover events land here.':
+      'مفيش حاجة لسه. القبول والرفض والتسليم بيوصلوا هنا.',
+
+    /* ---------- حالات ---------- */
+    'Meals Saved': 'وجبات اتوفرت', 'Organic Compost': 'كمبوست عضوي', 'CO2 Prevented': 'CO₂ اتجنب',
+    'Rescue Fresh Food': 'أنقذ الأكل الطازج',
+    'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Declined': 'مرفوض', 'Expired': 'منتهية',
+    'Pending': 'معلق',
+    'Today 5–7 PM': 'النهاردة ٥–٧ م', 'Today 8–10 PM': 'النهاردة ٨–١٠ م',
+    'Tomorrow 7–9 AM': 'بكرة ٧–٩ ص', 'Tomorrow 12–2 PM': 'بكرة ١٢–٢ م',
+
+    /* ---------- فئات المطابخ والجمعيات ---------- */
+    'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين',
+    'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم',
+    'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
+    'Master Admin': 'أدمن رئيسي', 'Open': 'افتح',
+
+    /* ---------- صفحة الأثر ---------- */
+    'Surplus diverted': 'فائض اتوجه',
+    'Meals provided': 'وجبات اتوفرت',
+    'CO₂e avoided': 'كجم CO₂e اتجنب',
+    'Completed pickups': 'استلامات مكتملة',
+    'Monthly rescued volume': 'الكميات اللي اتنجّت شهريًا',
+    'Kilograms collected from your kitchen, last six months.': 'الكيلوجرامات اللي اتجمعت من مطبخك في آخر ٦ شهور.',
+    'Recent pickups': 'آخر الاستلامات',
+    'No completed pickups yet.': 'مفيش استلامات مكتملة لسه.',
+    'No history yet.': 'مفيش سجل لسه.',
+    'Monthly impact receipt': 'إيصال الأثر الشهري',
+    'A printable one-page record of everything collected from your kitchen — useful for CSR reporting and tax files.': 'ورقة واحدة قابلة للطباعة فيها كل اللي اتجمع من مطبخك — تفيدك في تقارير المسؤولية الاجتماعية والملفات الضريبية.',
+    'Open receipt': 'افتح الإيصال',
+
+    /* ---------- شاشة طلبات الاستلام عند الجمعية ---------- */
+    'Accepted — ready to collect': 'مقبول — جاهز للاستلام',
+    'When you have the food, attach a photo of what you collected. The kitchen sees the same proof and the handover closes.': 'لما تستلم الأكل، ارفع صورة للي استلمته. المطبخ بيشوف نفس الصورة والتسليم بيتقفل.',
+    'Complete handover with photo': 'أكمل التسليم بصورة',
+    'Complete without photo': 'تسليم بدون صورة',
+    'Pickup requests waiting for you': 'طلبات استلام مستنية ردك',
+    'Accept with a pickup window so the kitchen knows when you arrive, or decline and the kitchen is notified instantly.': 'اقبل وحدد ميعاد الاستلام عشان المطبخ يعرف توصل إمتى، أو ارفض والمطبخ بيتبلغ فورًا.',
+    'Safety declared': 'إقرار السلامة موجود',
+    'Safety not declared': 'السلامة مش مقررة',
+    'Accept pickup': 'اقبل الاستلام',
+    'Decline': 'ارفض',
+    'Reason (optional)': 'السبب (اختياري)',
+    'Expired before pickup': 'عدّت قبل الاستلام',
+    'Closed automatically': 'اتقفلت تلقائيًا',
+    'These passed their use-by time before anyone answered, so the system closed them. Nothing was collected.': 'دي عدّى وقت صلاحيتها قبل ما حد يرد، فالنظام قفلها. مفيش حاجة اتجمعت.',
+    'Nothing waiting. New shipments from kitchens will appear here.': 'مفيش حاجة مستنية. شحنات جديدة من المطابخ هتظهر هنا.',
+    'Run sheet': 'ورقة المشوار',
+    'Shipments waiting over 3 hours': 'شحنات مستنية أكتر من ٣ ساعات',
+    'No partner has answered these yet. Call the partner or reassign before the food goes to waste.': 'مفيش جمعية ردت على دي لسه. كلّم الجمعية أو وزّعها على غيرها قبل ما الأكل يبوظ.',
+    'Nothing waiting over 3 hours.': 'مفيش شحنة مستنية أكتر من ٣ ساعات.'
+  };
+
+  // قواعد للجمل اللي فيها أرقام أو أسماء
+  var RULES = [
+    [/^Verified Leader \(#(\d+)\)$/, 'جمعية موثقة (#$1)'],
+    [/^🚚 Accepted · (.+?) • #(.+)$/, function (full, when, id) { return '🚚 مقبول · ' + translateText(when) + ' • #' + id; }],
+    [/^(Bakeries|Hotels|Restaurants|Catering) • ([A-Za-z][A-Za-z ]{1,20})$/, function (full, cat, rest) {
+      var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين' };
+      return (m[cat] || cat) + ' • ' + rest;
+    }],
+    [/^Master Admin • #(\d+)$/, 'أدمن رئيسي • #$1'],
+    [/^Today (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'النهاردة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
+    [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
+    [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
+    [/^\(([A-Za-z ]+)\)$/, function (full, word) {
+      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست' };
+      return m[word] ? '(' + m[word] + ')' : full;
+    }],
+    [/^Signed in · #(\d+)$/, 'دخلت · #$1'],
+    [/^Sign in first: enter your kitchen's 5-digit code\.$/, 'سجّل دخول الأول: اكتب كود مطبخك (٥ أرقام).'],
+    [/^Enter your 5-digit kitchen code to sign in\.$/, 'اكتب كود مطبخك (٥ أرقام) عشان تدخل.'],
+    [/^Pickup accepted · (.+)$/, function (full, when) { return 'الاستلام اتقبل · ' + translateText(when); }],
+    [/^Approved (.+?) — Code #(\d+)$/, 'اتعمدت $1 — الكود #$2'],
+    [/^New kitchen registered · (.+)$/, 'مطبخ جديد سجّل · $1'],
+    [/^New partner application · (.+)$/, 'طلب انضمام جديد · $1'],
+    [/^Your Shipments \(#(\d+)\)$/, 'شحناتك (#$1)'],
+    [/^Incoming Shipments & Locations for #(\d+)$/, 'شحنات ومواقع واردة لكود #$1'],
+    [/^Leader Inbox \((\d+)\)$/, 'صندوق الوارد ($1)'],
+    [/^Pickup Requests \((\d+)\)$/, 'طلبات الاستلام ($1)'],
+    [/^Pending Leader Requests \((\d+)\)$/, 'طلبات انضمام معلقة ($1)'],
+    [/^Registered Fighters \((\d+)\)$/, 'المطابخ المسجلة ($1)'],
+    [/^Approved Leaders \((\d+)\)$/, 'الجمعيات المعتمدة ($1)'],
+    [/^Team & Access \((\d+)\)$/, 'الفريق والصلاحيات ($1)'],
+    [/^All \((\d+)\)$/, 'الكل ($1)'],
+    [/^Send Shipment & Location to (.+)$/, 'ابعت الشحنة والموقع لـ $1'],
+    [/^Print run sheet \((\d+) stops?\)$/, 'اطبع ورقة المشوار ($1 وقفة)'],
+    [/^(\d+) stops?$/, '$1 وقفة'],
+    [/^(\d+) of ([\d,.]+) kg committed$/, '$1 من $2 كجم محجوز'],
+    [/^([\d,.]+) kg left today$/, '$1 كجم متاح النهاردة'],
+    [/^No daily limit$/, 'بدون حد يومي'],
+    [/^Set a limit and kitchens will see it$/, 'حدد حد والمطابخ هتشوفه'],
+    [/^(\d+) pending · (\d+) accepted$/, '$1 معلقة · $2 مقبولة'],
+    [/^(\d+) declined$/, '$1 مرفوض'],
+    [/^(\d+) new$/, '$1 جديد'],
+    [/^(\d+)% answered$/, '$1% نسبة الرد'],
+    [/^avg (\d+) min to answer$/, 'متوسط الرد $1 دقيقة'],
+    [/^Fresh ([\d,]+) kg · Scraps ([\d,]+) kg$/, 'طازج $1 كجم · بواقي $2 كجم'],
+    [/^([\d,.]+) kg$/, '$1 كجم'],
+    [/^([\d,.]+) of ([\d,.]+) kg committed$/, '$1 من $2 كجم محجوز'],
+    [/^To #(\d+) • ([\d.]+) kg •$/, 'إلى #$1 • $2 كجم •'],
+    [/^From (.+?) \(#(\d+) · (\w+)\) • (.+)$/, 'من $1 (#$2) • $4'],
+    [/^From (.+?) \(#(\d+)\) · (.+)$/, 'من $1 (#$2) · $3'],
+    [/^Today • (.+)$/, 'النهاردة • $1'],
+    [/^Yesterday • (.+)$/, 'إمبارح • $1'],
+    [/^Tomorrow • (.+)$/, 'بكرة • $1'],
+    [/^(\d{1,2}):(\d{2}) AM$/, '$1:$2 ص'],
+    [/^(\d{1,2}):(\d{2}) PM$/, '$1:$2 م'],
+    [/^(\d+)h$/, '$1 س'],
+    [/^Use by in (\d+)h$/, 'الصلاحية باقي $1 ساعة'],
+    [/^Use by in (\d+) min$/, 'الصلاحية باقي $1 دقيقة'],
+    [/^Use by passed$/, 'عدّى وقت الصلاحية'],
+    [/^Leader verified: (.+)$/, 'تم التحقق من الجمعية: $1'],
+    [/^Welcome, (.+)!$/, 'أهلًا $1!'],
+    [/^Signed in as (.+?) \(#(\d+)\)$/, 'داخل باسم $1 (#$2)'],
+    [/^Created! Your Fighter Code is #(\d+)$/, 'تم! كود مطبخك #$1'],
+    [/^Active Fighter: #(\d+)$/, 'المطبخ النشط: #$1'],
+    [/^(.+) can still take ([\d,.]+) kg today \(([\d,.]+) of ([\d,.]+) kg committed\)(.*)$/, '$1 يقدر يستقبل $2 كجم النهاردة (من $3 لـ $4 كجم)$5'],
+    [/^(.+) · paused$/, '$1 · موقوف'],
+    [/^Accepted · (.+)$/, function (full, when) { return 'مقبول · ' + translateText(when); }],
+    [/^Expired · (.+)$/, 'منتهية · $1'],
+    [/^Pending Pickup · (.+)$/, function (full, when) { return 'مستنية استلام · ' + translateText(when); }],
+    [/^Fresh surplus · (.+)$/, 'فائض طازج · $1'],
+    [/^Organic scraps · (.+)$/, 'بواقي عضوية · $1'],
+    [/^(\d+) Pending$/, '$1 معلقة'],
+    [/^(\d+) min$/, '$1 دقيقة'],
+    [/^(\d+)h$/, '$1 ساعة'],
+    [/^Shipment #(\S+) · ([\d.]+) kg · (.+)$/, function (full, id, kg, status) {
+      return 'شحنة #' + id + ' · ' + kg + ' كجم · ' + (DICT[status] || status);
+    }],
+    [/^(\S+) ↔ (\S.*)$/, '$1 ↔ $2'],
+    [/^(.*) · (Pending Pickup|Accepted|Completed|Declined|Expired)$/, function (full, head, status) {
+      var map = { 'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Completed': 'مكتمل', 'Declined': 'مرفوض', 'Expired': 'منتهية' };
+      return head + ' · ' + map[status];
+    }]
+  ];
+
+  // نسخة من القاموس بمفاتيح منظفة (المسافات غير القابلة للكسر بتبقى مسافة عادية)
+  var DICT = {};
+  Object.keys(AR).forEach(function (k) { DICT[k.replace(/\s+/g, ' ').trim()] = AR[k]; });
+
+  function lookup(key) {
+    if (Object.prototype.hasOwnProperty.call(DICT, key)) return DICT[key];
+    for (var i = 0; i < RULES.length; i++) {
+      if (!RULES[i][0].test(key)) continue;
+      var out = key.replace(RULES[i][0], RULES[i][1]);
+      if (out !== key) return out;
+    }
+    return null;
+  }
+
+  // أي وقت لسه مكتوب AM/PM بيتحول لص/م حتى لو جوه جملة
+  function fixTimes(v) {
+    return String(v).replace(/(\d{1,2}:\d{2})\s*AM/g, '$1 ص').replace(/(\d{1,2}:\d{2})\s*PM/g, '$1 م');
+  }
+
+  function translateText(s) {
+    if (!s) return s;
+    var key = s.replace(/\s+/g, ' ').trim();
+    if (!key) return s;
+    var hit = lookup(key);
+    if (hit !== null) return fixTimes(hit);
+    // لو النص بيبدأ بإيموجي أو رمز (زي "⌛ Use by in 5h") نترجم الباقي ونرجّع الرمز
+    var m = key.match(/^([^A-Za-z\u0600-\u06FF]{1,4})([\s\S]+)$/);
+    if (m) {
+      var rest = lookup(m[2].trim());
+      if (rest !== null) return m[1] + fixTimes(rest);
+    }
+    return s;
+  }
+
+  var originals = new WeakMap();
+
+  function translateNode(node) {
+    if (!node || !node.nodeValue) return;
+    var raw = node.nodeValue;
+    var trimmed = raw.trim();
+    if (!trimmed || !/[A-Za-z]/.test(trimmed)) return;
+    var lead = raw.slice(0, raw.indexOf(trimmed));
+    var tail = raw.slice(raw.indexOf(trimmed) + trimmed.length);
+    var out = translateText(trimmed);
+    if (out === trimmed) return;
+    if (!originals.has(node)) originals.set(node, raw);
+    node.nodeValue = lead + out + tail;
+  }
+
+  var attrOriginals = new WeakMap();
+
+  function translateElement(el) {
+    if (!el || el.nodeType !== 1 || !el.getAttribute) return;
+    var store = attrOriginals.get(el);
+    ['placeholder', 'title', 'aria-label'].forEach(function (attr) {
+      var v = el.getAttribute(attr);
+      if (!v || !/[A-Za-z]/.test(v)) return;
+      if (!store) { store = {}; attrOriginals.set(el, store); }
+      if (!store[attr]) store[attr] = v;
+      var out = translateText(v);
+      if (out !== v) el.setAttribute(attr, out);
+    });
+  }
+
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { translateNode(root); return; }
+    if (root.nodeType !== 1 && root.nodeType !== 9 && root.nodeType !== 11) return;
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, null);
+    var n = w.currentNode;
+    while (n) {
+      try {
+        if (n.nodeType === 3) translateNode(n);
+        else if (n.nodeType === 1) {
+          var tag = n.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE') { n = w.nextSibling(); continue; }
+          translateElement(n);
+          if (tag === 'OPTION' || tag === 'TEXTAREA') {
+            for (var c = 0; c < n.childNodes.length; c++) translateNode(n.childNodes[c]);
+          }
+        }
+      } catch (e) { /* عنصر غريب — نكمل الباقي */ }
+      n = w.nextNode();
+    }
+  }
+
+  function applyDirection() {
+    var html = document.documentElement;
+    html.lang = lang === 'ar' ? 'ar' : 'en';
+    html.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    document.body && document.body.classList.toggle('sg-ar', lang === 'ar');
+  }
+
+  var observer = null;
+  function startObserver() {
+    if (observer || lang !== 'ar') return;
+    observer = new MutationObserver(function (muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var added = muts[i].addedNodes;
+        for (var j = 0; j < added.length; j++) walk(added[j]);
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  }
+
+  window.SG_LANG = function () { return lang; };
+  window.SG_T = function (s) { return lang === 'ar' ? translateText(s) : s; };
+  window.sgSetLang = function (next) {
+    try { localStorage.setItem(KEY, next === 'ar' ? 'ar' : 'en'); } catch (e) {}
+    location.reload();
+  };
+  window.sgToggleLang = function () { window.sgSetLang(lang === 'ar' ? 'en' : 'ar'); };
+
+  function boot() {
+    applyDirection();
+    if (lang !== 'ar') return;
+    walk(document.body);
+    startObserver();
+    // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة كل شوية في أول ثانيتين
+    var ticks = 0;
+    var iv = setInterval(function () {
+      walk(document.body);
+      if (++ticks > 12) clearInterval(iv);
+    }, 250);
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();

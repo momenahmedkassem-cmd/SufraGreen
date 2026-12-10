@@ -1,0 +1,27 @@
+# نشر بضغطة على Render — محتاج خطة فيها Persistent Disk (Starter أو أعلى)
+# عشان SQLite تعيش، لأن ملف قاعدة البيانات لازم يبقى على disk مش على filesystem مؤقت.
+services:
+  - type: web
+    name: sufragreen
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: starter
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: SG_ADMIN_PASSWORD   # اكتب كلمة سر الأدمن وقت الإنشاء (10 حروف على الأقل)
+        sync: false
+      - key: SG_ADMIN_EMAIL
+        value: momenahmedkassem@gmail.com
+      - key: SG_DATA_DIR
+        value: /data
+      - key: SG_TRUST_PROXY
+        value: "1"
+      - key: SG_COOKIE_SECURE
+        value: "1"
+      - key: NODE_ENV
+        value: production
+    disk:
+      name: sufragreen-data
+      mountPath: /data
+      sizeGB: 1

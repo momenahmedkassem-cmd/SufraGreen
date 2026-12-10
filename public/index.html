@@ -1,0 +1,1204 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SufraGreen — Instant Food Rescue & Compost</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      background-color: #fdfbf7;
+      color: #1c1917;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    h1, h2, h3, .font-heading {
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+    }
+    @keyframes fallDown {
+      0% {
+        transform: translateY(-50px) rotate(0deg) scale(0.95);
+        opacity: 0;
+      }
+      12% { opacity: 0.9; }
+      85% { opacity: 0.9; }
+      100% {
+        transform: translateY(380px) rotate(300deg) scale(1.05);
+        opacity: 0;
+      }
+    }
+    .falling-food-item {
+      position: absolute;
+      top: -45px;
+      user-select: none;
+      pointer-events: none;
+      animation-name: fallDown;
+      animation-timing-function: linear;
+      animation-iteration-count: infinite;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.25));
+    }
+    .spoiled-item {
+      filter: sepia(0.45) hue-rotate(-15deg) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.3));
+    }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background-color: #d6d3d1; border-radius: 9999px; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-emerald-900 selection:text-white">
+
+  <!-- ===================================================================== -->
+  <!-- COMPACT TOP BAR                                                       -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-[#fdfbf7]/95 backdrop-blur-md border-b border-stone-200">
+    <div class="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+      <button type="button" onclick="goHome()" class="flex items-center gap-2.5 text-left cursor-pointer">
+        <div class="w-9 h-9 rounded-xl bg-[#064e3b] flex items-center justify-center text-white shadow-xs">
+          <i data-lucide="leaf" class="w-5 h-5"></i>
+        </div>
+        <span class="text-lg font-extrabold tracking-tight text-[#064e3b] font-heading">SufraGreen</span>
+      </button>
+
+      <div id="topQuickBar" class="flex items-center gap-2">
+        <!-- Rendered via JS -->
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- COMPACT HERO WITH FALLING FRUITS & DIRECT 3-CHOICE ENTRY              -->
+  <!-- ===================================================================== -->
+  <section class="relative overflow-hidden bg-gradient-to-br from-[#064e3b] via-[#065f46] to-[#022c22] text-white border-b-4 border-[#d97706]">
+    <!-- Falling Fresh & Spoiled Fruits/Food Layer -->
+    <div id="fallingFoodLayer" class="absolute inset-0 overflow-hidden pointer-events-none z-0"></div>
+
+    <div class="relative z-10 max-w-6xl mx-auto px-4 sm:px-6 py-7 sm:py-9">
+      <!-- Top Row: Short Headline + Motion Toggle -->
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-extrabold tracking-tight">
+            Rescue Fresh Food & Compost Scraps
+          </h1>
+          <p class="text-xs sm:text-sm text-emerald-100/90 mt-0.5">
+            🍎 Fresh meals → Charity  •  🍌 Spoiled scraps → Organic Compost
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onclick="toggleFallingFood()"
+          id="toggleAnimationBtn"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/30 hover:bg-black/45 border border-white/20 text-xs font-bold text-white cursor-pointer"
+        >
+          <i data-lucide="pause-circle" class="w-3.5 h-3.5 text-amber-300"></i>
+          <span>Motion: On</span>
+        </button>
+      </div>
+
+      <!-- DIRECT 1-CLICK ROLE SELECTOR -->
+      <div class="grid md:grid-cols-3 gap-3.5">
+        <!-- Choice 1: Fighter (Donate) -->
+        <button
+          type="button"
+          onclick="selectMode('fighter')"
+          id="cardModeFighter"
+          class="text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md"
+        >
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="w-10 h-10 rounded-xl bg-[#d97706] text-white flex items-center justify-center shadow-sm">
+              <i data-lucide="send" class="w-5 h-5"></i>
+            </span>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-400/20 text-amber-200">Step 1 • Donors</span>
+          </div>
+          <div>
+            <div class="text-lg font-extrabold text-white">I'm a Fighter</div>
+            <p class="text-xs text-emerald-100/85 mt-0.5">Restaurants • Homes • Hotels — Enter 5-digit Leader code & send location</p>
+          </div>
+        </button>
+
+        <!-- Choice 2: Leader (Receive / Apply) -->
+        <button
+          type="button"
+          onclick="selectMode('leader')"
+          id="cardModeLeader"
+          class="text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md"
+        >
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="w-10 h-10 rounded-xl bg-emerald-500 text-emerald-950 flex items-center justify-center shadow-sm">
+              <i data-lucide="award" class="w-5 h-5"></i>
+            </span>
+            <span class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200">Step 2 • Collectors</span>
+          </div>
+          <div>
+            <div class="text-lg font-extrabold text-white">I'm a Leader</div>
+            <p class="text-xs text-emerald-100/85 mt-0.5">Charity or Compost Leader — Open inbox, view map location & collect</p>
+          </div>
+        </button>
+
+        <!-- Choice 3: Master Admin -->
+        <button
+          type="button"
+          onclick="selectMode('admin')"
+          id="cardModeAdmin"
+          class="text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md"
+        >
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <span class="w-10 h-10 rounded-xl bg-stone-900 text-amber-300 border border-amber-400/40 flex items-center justify-center shadow-sm">
+              <i data-lucide="crown" class="w-5 h-5"></i>
+            </span>
+            <span id="adminPendingPill" class="text-[11px] font-extrabold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200">Admin</span>
+          </div>
+          <div>
+            <div class="text-lg font-extrabold text-white">Master Admin</div>
+            <p class="text-xs text-emerald-100/85 mt-0.5">Momen Ahmed Kassem — Approve Leaders & issue 5-digit codes</p>
+          </div>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- DIRECT ACTION WORKSPACE (ZERO FLUFF)                                  -->
+  <!-- ===================================================================== -->
+  <main id="mainWorkspace" class="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-7">
+    <!-- Rendered via JS -->
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- COMPACT IMPACT FOOTER                                                 -->
+  <!-- ===================================================================== -->
+  <footer class="mt-auto border-t border-stone-200 bg-[#f4efe6]/80">
+    <div id="compactFooterStats" class="max-w-6xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 text-xs text-stone-700 font-semibold">
+      <!-- Rendered via JS -->
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- HANDOVER QR & PIN MODAL                                               -->
+  <!-- ===================================================================== -->
+  <div id="handoverModal" class="hidden fixed inset-0 z-50 items-center justify-center p-4 bg-stone-950/65 backdrop-blur-xs">
+    <div id="handoverModalContent" class="relative w-full max-w-md bg-white rounded-3xl border border-stone-200 shadow-2xl overflow-hidden"></div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- TOAST BANNER                                                          -->
+  <!-- ===================================================================== -->
+  <div id="toastContainer" class="hidden fixed bottom-5 inset-x-0 z-50 justify-center px-4 pointer-events-none">
+    <div class="pointer-events-auto inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-stone-900 text-white text-xs sm:text-sm font-bold shadow-xl">
+      <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+      <span id="toastText"></span>
+    </div>
+  </div>
+
+  <script>
+    const MASTER_ADMIN_EMAIL = 'momenahmedkassem@gmail.com';
+    const MASTER_ADMIN_PASS = '__handled_by_server__';
+
+    const FIGHTER_CATEGORIES = {
+      restaurant: { id: 'restaurant', label: 'Restaurants', singular: 'Restaurant', icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' },
+      home: { id: 'home', label: 'Homes', singular: 'Home', icon: 'home', badgeBg: 'bg-amber-100 text-amber-900' },
+      hotel: { id: 'hotel', label: 'Hotels', singular: 'Hotel', icon: 'building-2', badgeBg: 'bg-emerald-100 text-emerald-900' }
+    };
+
+    const NEIGHBORHOODS = ['Maadi', 'Zamalek', 'New Cairo', 'Dokki', 'Heliopolis', 'Sheikh Zayed', 'Nasr City'];
+
+    const INITIAL_METRICS = {
+      mealsSaved: 15420,
+      compostKg: 9840,
+      co2Prevented: 19120
+    };
+
+    function getSeedFighters() {
+      return [
+        { id: 'F-101', code: '48291', category: 'restaurant', name: 'El-Maadi Artisan Bakery', neighborhood: 'Maadi', address: '14 Road 231, Degla, Maadi', mapUrl: 'https://www.google.com/maps?q=29.9602,31.2569', totalDonatedKg: 145 },
+        { id: 'F-102', code: '73915', category: 'home', name: 'Sarah Mahmoud Home', neighborhood: 'Heliopolis', address: '22 Baghdad St, Korba, Heliopolis', mapUrl: 'https://www.google.com/maps?q=30.0875,31.3242', totalDonatedKg: 42 },
+        { id: 'F-103', code: '91044', category: 'hotel', name: 'Nile Banks Hotel Zamalek', neighborhood: 'Zamalek', address: '18 Brazil St, Zamalek, Cairo', mapUrl: 'https://www.google.com/maps?q=30.0609,31.2197', totalDonatedKg: 380 },
+        { id: 'F-104', code: '55218', category: 'restaurant', name: 'Al-Tahrir Grill — Dokki', neighborhood: 'Dokki', address: '45 Tahrir St, Dokki, Giza', mapUrl: 'https://www.google.com/maps?q=30.0385,31.2118', totalDonatedKg: 210 }
+      ];
+    }
+
+    function getSeedLeaders() {
+      return [
+        { id: 'L-001', code: '10001', name: 'Momen Ahmed Kassem', org: 'SufraGreen HQ', specialty: 'both', specialtyLabel: 'Meals + Compost', neighborhood: 'New Cairo', isMaster: true, status: 'approved' },
+        { id: 'L-002', code: '20455', name: 'Mahmoud Abdelrahman', org: 'Maadi Food Bank', specialty: 'charity', specialtyLabel: 'Edible Meals', neighborhood: 'Maadi', isMaster: false, status: 'approved' },
+        { id: 'L-003', code: '30912', name: 'Eng. Tarek El-Shenawy', org: 'Nile Green Compost', specialty: 'compost', specialtyLabel: 'Organic Compost', neighborhood: 'New Cairo', isMaster: false, status: 'approved' }
+      ];
+    }
+
+    function getSeedPendingLeaders() {
+      return [
+        { id: 'REQ-501', name: 'Dr. Nourhan Ibrahim', org: 'Dokki Food Relief', specialty: 'charity', specialtyLabel: 'Edible Meals', neighborhood: 'Dokki', phone: '01098765432' }
+      ];
+    }
+
+    function getSeedDonations() {
+      return [
+        {
+          id: 'DON-901',
+          fighterCode: '48291',
+          fighterName: 'El-Maadi Artisan Bakery',
+          fighterCategory: 'restaurant',
+          leaderCode: '20455',
+          leaderName: 'Mahmoud Abdelrahman',
+          stream: 'fresh',
+          itemsDesc: '35 fresh baladi loaves & croissant boxes',
+          weightKg: 14,
+          pickupLocation: '14 Road 231, Degla, Maadi',
+          mapUrl: 'https://www.google.com/maps?q=29.9602,31.2569',
+          notes: 'Packed in clean kraft boxes',
+          pin: '4821',
+          status: 'Pending Pickup',
+          createdAt: 'Today • 09:45 PM'
+        },
+        {
+          id: 'DON-902',
+          fighterCode: '91044',
+          fighterName: 'Nile Banks Hotel Zamalek',
+          fighterCategory: 'hotel',
+          leaderCode: '30912',
+          leaderName: 'Eng. Tarek El-Shenawy',
+          stream: 'spoiled',
+          itemsDesc: '45 kg spoiled fruits & vegetable peels',
+          weightKg: 45,
+          pickupLocation: '18 Brazil St, Zamalek, Cairo',
+          mapUrl: 'https://www.google.com/maps?q=30.0609,31.2197',
+          notes: 'Separated in sealed green bins',
+          pin: '7394',
+          status: 'Completed',
+          createdAt: 'Yesterday • 11:15 PM'
+        }
+      ];
+    }
+
+    const state = {
+      mode: localStorage.getItem('sg_loc_mode') || 'fighter', // 'fighter' | 'leader' | 'admin'
+      fallingEnabled: true,
+      fighters: JSON.parse(localStorage.getItem('sg_loc_fighters') || 'null') || getSeedFighters(),
+      leaders: JSON.parse(localStorage.getItem('sg_loc_leaders') || 'null') || getSeedLeaders(),
+      pendingLeaders: JSON.parse(localStorage.getItem('sg_loc_pending') || 'null') || getSeedPendingLeaders(),
+      donations: JSON.parse(localStorage.getItem('sg_loc_donations') || 'null') || getSeedDonations(),
+      metrics: JSON.parse(localStorage.getItem('sg_loc_metrics') || 'null') || { ...INITIAL_METRICS },
+
+      activeFighterCode: localStorage.getItem('sg_loc_active_fighter') || '48291',
+      activeLeaderCode: localStorage.getItem('sg_loc_active_leader') || '10001',
+      isMasterLoggedIn: localStorage.getItem('sg_loc_admin_auth') === 'true',
+
+      // Fighter quick controls
+      fighterSubView: 'donate', // 'donate' | 'register'
+      fighterFilter: 'all',
+      newFighterCat: 'restaurant',
+      newFighterName: '',
+      newFighterArea: 'Maadi',
+      newFighterAddress: '',
+      newFighterMapUrl: '',
+
+      // Leader 5-digit lookup & Donation with Location
+      lookupCode: '',
+      verifiedLeader: null,
+      lookupError: '',
+      donationStream: 'fresh',
+      donationDesc: '',
+      donationWeight: 12,
+      donationLocationText: '14 Road 231, Degla, Maadi',
+      donationMapUrl: 'https://www.google.com/maps?q=29.9602,31.2569',
+      donationNotes: '',
+      gpsLoading: false,
+
+      // Leader quick controls
+      leaderSubView: 'inbox', // 'inbox' | 'apply'
+      leaderCodeLogin: '',
+      appName: '',
+      appOrg: '',
+      appSpec: 'charity',
+      appArea: 'Maadi',
+      appPhone: '',
+      appSubmitted: false,
+
+      // Admin login
+      adminEmail: '',
+      adminPass: '',
+      adminError: ''
+    };
+
+    function saveState() {
+      try {
+        localStorage.setItem('sg_loc_mode', state.mode);
+        localStorage.setItem('sg_loc_fighters', JSON.stringify(state.fighters));
+        localStorage.setItem('sg_loc_leaders', JSON.stringify(state.leaders));
+        localStorage.setItem('sg_loc_pending', JSON.stringify(state.pendingLeaders));
+        localStorage.setItem('sg_loc_donations', JSON.stringify(state.donations));
+        localStorage.setItem('sg_loc_metrics', JSON.stringify(state.metrics));
+        localStorage.setItem('sg_loc_active_fighter', state.activeFighterCode);
+        localStorage.setItem('sg_loc_active_leader', state.activeLeaderCode);
+        localStorage.setItem('sg_loc_admin_auth', state.isMasterLoggedIn ? 'true' : 'false');
+      } catch (e) {}
+    }
+
+    function esc(s) {
+      if (s === null || s === undefined) return '';
+      return String(s).replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>').replace(/"/g, '"');
+    }
+
+    function refreshIcons() {
+      if (window.lucide) window.lucide.createIcons();
+    }
+
+    function buildMapLink(locationText, explicitUrl) {
+      if (explicitUrl && /^https?:\/\//i.test(explicitUrl.trim())) {
+        return explicitUrl.trim();
+      }
+      if (locationText && /^https?:\/\//i.test(locationText.trim())) {
+        return locationText.trim();
+      }
+      const query = encodeURIComponent((locationText || 'Cairo, Egypt').trim());
+      return `https://www.google.com/maps/search/?api=1&query=${query}`;
+    }
+
+    function generate5DigitCode() {
+      const used = new Set([...state.fighters.map(f => f.code), ...state.leaders.map(l => l.code)]);
+      let code = '';
+      do {
+        code = String(Math.floor(10000 + Math.random() * 90000));
+      } while (used.has(code));
+      return code;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const box = document.getElementById('toastContainer');
+      document.getElementById('toastText').textContent = msg;
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+      refreshIcons();
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        box.classList.add('hidden');
+        box.classList.remove('flex');
+      }, 3400);
+    }
+
+    // GPS Location Capture for Donation or Fighter Signup
+    function detectMyGPS(target) {
+      if (!navigator.geolocation) {
+        showToast('GPS not supported in this browser — type your address or paste a Google Maps link.');
+        return;
+      }
+      state.gpsLoading = true;
+      renderWorkspace();
+
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
+          const mapsUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+          const label = `GPS Pin (${lat}, ${lng})`;
+
+          state.gpsLoading = false;
+          if (target === 'fighter_signup') {
+            state.newFighterAddress = label;
+            state.newFighterMapUrl = mapsUrl;
+          } else {
+            state.donationLocationText = label;
+            state.donationMapUrl = mapsUrl;
+          }
+          renderWorkspace();
+          showToast('Live GPS location attached!');
+        },
+        () => {
+          state.gpsLoading = false;
+          renderWorkspace();
+          showToast('Could not read GPS — enter your street address or paste a Google Maps link.');
+        },
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
+
+    // Falling Fresh & Spoiled Fruits/Food Animation
+    const FOOD_ITEMS = [
+      { emoji: '🍎', spoiled: false },
+      { emoji: '🥖', spoiled: false },
+      { emoji: '🥗', spoiled: false },
+      { emoji: '🍊', spoiled: false },
+      { emoji: '🍇', spoiled: false },
+      { emoji: '🍌', spoiled: true },
+      { emoji: '🥀', spoiled: true },
+      { emoji: '🥔', spoiled: true },
+      { emoji: '🍂', spoiled: true },
+      { emoji: '🍞', spoiled: true }
+    ];
+
+    function initFallingFoodLayer() {
+      const layer = document.getElementById('fallingFoodLayer');
+      if (!layer) return;
+      if (!state.fallingEnabled) {
+        layer.innerHTML = '';
+        return;
+      }
+      let html = '';
+      for (let i = 0; i < 18; i++) {
+        const item = FOOD_ITEMS[i % FOOD_ITEMS.length];
+        const left = ((i * 21 + 4) % 94) + 2;
+        const dur = 6.5 + (i % 5) * 1.3;
+        const delay = -(i * 0.8);
+        const size = 20 + (i % 3) * 5;
+        html += `<div class="falling-food-item ${item.spoiled ? 'spoiled-item' : ''}" style="left:${left}%; animation-duration:${dur}s; animation-delay:${delay}s; font-size:${size}px;">${item.emoji}</div>`;
+      }
+      layer.innerHTML = html;
+    }
+
+    function toggleFallingFood() {
+      state.fallingEnabled = !state.fallingEnabled;
+      initFallingFoodLayer();
+      const btn = document.getElementById('toggleAnimationBtn');
+      btn.innerHTML = state.fallingEnabled
+        ? `<i data-lucide="pause-circle" class="w-3.5 h-3.5 text-amber-300"></i><span>Motion: On</span>`
+        : `<i data-lucide="play-circle" class="w-3.5 h-3.5 text-emerald-300"></i><span>Motion: Off</span>`;
+      refreshIcons();
+    }
+
+    function selectMode(mode) {
+      state.mode = mode;
+      saveState();
+      renderApp();
+    }
+
+    function goHome() {
+      state.mode = 'fighter';
+      state.fighterSubView = 'donate';
+      saveState();
+      renderApp();
+    }
+
+    function resetDemoData() {
+      state.fighters = getSeedFighters();
+      state.leaders = getSeedLeaders();
+      state.pendingLeaders = getSeedPendingLeaders();
+      state.donations = getSeedDonations();
+      state.metrics = { ...INITIAL_METRICS };
+      state.activeFighterCode = '48291';
+      state.activeLeaderCode = '10001';
+      state.donationLocationText = '14 Road 231, Degla, Maadi';
+      state.donationMapUrl = 'https://www.google.com/maps?q=29.9602,31.2569';
+      state.verifiedLeader = null;
+      state.lookupCode = '';
+      state.lookupError = '';
+      state.appSubmitted = false;
+      saveState();
+      renderApp();
+      showToast('Demo reset!');
+    }
+
+    // QR Code SVG
+    function buildQRCodeSVG(value, size = 148) {
+      const n = 21;
+      let h = 2166136261;
+      for (let i = 0; i < value.length; i++) {
+        h ^= value.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      const m = Array.from({ length: n }, () => Array(n).fill(false));
+      const finder = (sr, sc) => {
+        for (let r = 0; r < 7; r++) {
+          for (let c = 0; c < 7; c++) {
+            m[sr + r][sc + c] = r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4);
+          }
+        }
+      };
+      finder(0, 0); finder(0, n - 7); finder(n - 7, 0);
+      let seed = Math.abs(h) || 987654;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if ((r < 8 && c < 8) || (r < 8 && c >= n - 8) || (r >= n - 8 && c < 8)) continue;
+          seed = (seed * 1664525 + 1013904223) % 4294967296;
+          m[r][c] = (seed & 1) === 1 || (r + c) % 5 === 0;
+        }
+      }
+      const cell = size / (n + 2);
+      let rects = `<rect width="${size}" height="${size}" fill="#FFF" rx="8"/>`;
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          if (m[r][c]) rects += `<rect x="${((c + 1) * cell).toFixed(1)}" y="${((r + 1) * cell).toFixed(1)}" width="${(cell * 0.9).toFixed(1)}" height="${(cell * 0.9).toFixed(1)}" rx="2" fill="#064e3b"/>`;
+        }
+      }
+      return `<div class="inline-block p-2.5 bg-white rounded-2xl border border-stone-200"><svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${rects}</svg></div>`;
+    }
+
+    function openHandoverModal(id) {
+      const d = state.donations.find(x => x.id === id);
+      if (!d) return;
+      const isFresh = d.stream === 'fresh';
+      const mapHref = buildMapLink(d.pickupLocation, d.mapUrl);
+
+      document.getElementById('handoverModalContent').innerHTML = `
+        <div class="px-5 py-4 text-white flex items-center justify-between ${isFresh ? 'bg-[#d97706]' : 'bg-[#064e3b]'}">
+          <div>
+            <div class="text-[11px] font-bold uppercase opacity-90">${isFresh ? '🍎 Fresh Surplus' : '🌱 Organic Compost'} • #${d.id}</div>
+            <h3 class="text-base font-extrabold">Handover QR, PIN & Pickup Map</h3>
+          </div>
+          <button type="button" onclick="closeHandoverModal()" class="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="p-5 space-y-4 text-center">
+          ${buildQRCodeSVG(`SG:${d.id}:${d.leaderCode}:${d.pin}`, 144)}
+          <div>
+            <span class="text-[11px] font-bold text-stone-500 block">Handover PIN</span>
+            <span class="text-2xl font-mono font-black tracking-[0.25em] text-stone-900">${d.pin}</span>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#fdfbf7] border border-stone-200 text-left text-xs space-y-2">
+            <div class="font-bold text-stone-900">${esc(d.itemsDesc)} (${d.weightKg} kg)</div>
+            <div class="text-stone-600">Fighter: <strong>${esc(d.fighterName)}</strong> (#${d.fighterCode})</div>
+            <div class="text-stone-600">Leader: <strong>${esc(d.leaderName)}</strong> (#${d.leaderCode})</div>
+            <div class="pt-1.5 border-t border-stone-200 flex items-center justify-between gap-2">
+              <span class="text-stone-700 font-semibold truncate">📍 ${esc(d.pickupLocation || 'Cairo')}</span>
+              <a href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" class="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-950 font-extrabold">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                <span>Open Map</span>
+              </a>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            ${d.status !== 'Completed'
+              ? `<button type="button" onclick="completeHandover('${d.id}')" class="flex-1 py-2.5 px-4 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white font-extrabold text-xs cursor-pointer">Confirm Pickup</button>`
+              : `<div class="flex-1 py-2.5 rounded-xl bg-emerald-50 text-emerald-900 font-bold text-xs border border-emerald-200">✓ Completed</div>`
+            }
+            <button type="button" onclick="closeHandoverModal()" class="py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 font-bold text-xs cursor-pointer">Close</button>
+          </div>
+        </div>
+      `;
+      const modal = document.getElementById('handoverModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      refreshIcons();
+    }
+
+    function closeHandoverModal() {
+      const modal = document.getElementById('handoverModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function completeHandover(id) {
+      const d = state.donations.find(x => x.id === id);
+      if (!d || d.status === 'Completed') return;
+      d.status = 'Completed';
+      if (d.stream === 'fresh') state.metrics.mealsSaved += Math.round(d.weightKg * 2.5);
+      else state.metrics.compostKg += d.weightKg;
+      state.metrics.co2Prevented += Math.round(d.weightKg * 2.4);
+      closeHandoverModal();
+      saveState();
+      renderApp();
+      showToast('Pickup confirmed & impact updated!');
+    }
+
+    // Actions: Fighter Mode
+    function lookupLeader(e) {
+      if (e) e.preventDefault();
+      const code = state.lookupCode.trim();
+      if (!/^\d{5}$/.test(code)) {
+        state.verifiedLeader = null;
+        state.lookupError = 'Enter a 5-digit Leader code.';
+        return renderWorkspace();
+      }
+      const found = state.leaders.find(l => l.code === code && l.status === 'approved');
+      if (!found) {
+        state.verifiedLeader = null;
+        state.lookupError = `Code #${code} not found.`;
+        return renderWorkspace();
+      }
+      state.verifiedLeader = found;
+      state.lookupError = '';
+      if (found.specialty === 'charity') state.donationStream = 'fresh';
+      if (found.specialty === 'compost') state.donationStream = 'spoiled';
+      renderWorkspace();
+      showToast(`Leader verified: ${found.name}`);
+    }
+
+    function fillDemoLeader(code) {
+      state.lookupCode = code;
+      lookupLeader();
+    }
+
+    function sendDonation(e) {
+      e.preventDefault();
+      if (!state.verifiedLeader || !state.donationDesc.trim()) return;
+      const fighter = state.fighters.find(f => f.code === state.activeFighterCode) || state.fighters[0];
+      const w = Number(state.donationWeight) || 5;
+      const locText = state.donationLocationText.trim() || fighter.address || fighter.neighborhood;
+      const mapHref = buildMapLink(locText, state.donationMapUrl);
+
+      const newDon = {
+        id: `DON-${Math.floor(100 + Math.random() * 899)}`,
+        fighterCode: fighter.code,
+        fighterName: fighter.name,
+        fighterCategory: fighter.category,
+        leaderCode: state.verifiedLeader.code,
+        leaderName: state.verifiedLeader.name,
+        stream: state.donationStream,
+        itemsDesc: state.donationDesc.trim(),
+        weightKg: w,
+        pickupLocation: locText,
+        mapUrl: mapHref,
+        notes: state.donationNotes.trim() || 'Ready at main entrance',
+        pin: String(Math.floor(1000 + Math.random() * 9000)),
+        status: 'Pending Pickup',
+        createdAt: 'Just now'
+      };
+      state.donations.unshift(newDon);
+      fighter.totalDonatedKg += w;
+      state.donationDesc = '';
+      state.donationNotes = '';
+      saveState();
+      renderApp();
+      openHandoverModal(newDon.id);
+      showToast('Shipment & pickup location sent to Leader!');
+    }
+
+    function createFighter(e) {
+      e.preventDefault();
+      if (!state.newFighterName.trim()) return;
+      const code = generate5DigitCode();
+      const addr = state.newFighterAddress.trim() || state.newFighterArea;
+      const mUrl = buildMapLink(addr, state.newFighterMapUrl);
+
+      state.fighters.unshift({
+        id: `F-${Date.now()}`,
+        code,
+        category: state.newFighterCat,
+        name: state.newFighterName.trim(),
+        neighborhood: state.newFighterArea,
+        address: addr,
+        mapUrl: mUrl,
+        totalDonatedKg: 0
+      });
+      state.activeFighterCode = code;
+      state.donationLocationText = addr;
+      state.donationMapUrl = mUrl;
+      state.newFighterName = '';
+      state.newFighterAddress = '';
+      state.newFighterMapUrl = '';
+      state.fighterSubView = 'donate';
+      saveState();
+      renderApp();
+      showToast(`Created! Your Fighter Code is #${code}`);
+    }
+
+    function switchFighter(code) {
+      state.activeFighterCode = code;
+      const f = state.fighters.find(x => x.code === code);
+      if (f) {
+        state.donationLocationText = f.address || f.neighborhood;
+        state.donationMapUrl = f.mapUrl || buildMapLink(f.address || f.neighborhood);
+      }
+      state.fighterSubView = 'donate';
+      saveState();
+      renderApp();
+      showToast(`Active Fighter: #${code}`);
+    }
+
+    // Actions: Leader Mode
+    function loginLeader(e) {
+      e.preventDefault();
+      const found = state.leaders.find(l => l.code === state.leaderCodeLogin.trim() && l.status === 'approved');
+      if (!found) return showToast('Invalid or unapproved Leader code.');
+      state.activeLeaderCode = found.code;
+      state.leaderCodeLogin = '';
+      saveState();
+      renderApp();
+      showToast(`Signed in as ${found.name} (#${found.code})`);
+    }
+
+    function submitLeaderApp(e) {
+      e.preventDefault();
+      if (!state.appName.trim() || !state.appOrg.trim()) return;
+      const labels = { charity: 'Edible Meals', compost: 'Organic Compost', both: 'Meals + Compost' };
+      state.pendingLeaders.unshift({
+        id: `REQ-${Date.now()}`,
+        name: state.appName.trim(),
+        org: state.appOrg.trim(),
+        specialty: state.appSpec,
+        specialtyLabel: labels[state.appSpec],
+        neighborhood: state.appArea,
+        phone: state.appPhone.trim() || '01000000000'
+      });
+      state.appName = '';
+      state.appOrg = '';
+      state.appPhone = '';
+      state.appSubmitted = true;
+      saveState();
+      renderApp();
+      showToast('Sent to Master Leader Momen Ahmed Kassem!');
+    }
+
+    // Actions: Master Admin
+    function loginAdmin(e) {
+      e.preventDefault();
+      if (state.adminEmail.trim().toLowerCase() === MASTER_ADMIN_EMAIL && state.adminPass === MASTER_ADMIN_PASS) {
+        state.isMasterLoggedIn = true;
+        state.adminError = '';
+        saveState();
+        renderApp();
+        showToast('Welcome, Momen Ahmed Kassem!');
+      } else {
+        state.adminError = 'Invalid email or password.';
+        renderWorkspace();
+      }
+    }
+
+    function approveLeader(reqId) {
+      const idx = state.pendingLeaders.findIndex(r => r.id === reqId);
+      if (idx === -1) return;
+      const req = state.pendingLeaders[idx];
+      const code = generate5DigitCode();
+      state.leaders.push({
+        id: `L-${Date.now()}`,
+        code,
+        name: req.name,
+        org: req.org,
+        specialty: req.specialty,
+        specialtyLabel: req.specialtyLabel,
+        neighborhood: req.neighborhood,
+        isMaster: false,
+        status: 'approved'
+      });
+      state.pendingLeaders.splice(idx, 1);
+      saveState();
+      renderApp();
+      showToast(`Approved ${req.name} — Code #${code}`);
+    }
+
+    function rejectLeader(reqId) {
+      state.pendingLeaders = state.pendingLeaders.filter(r => r.id !== reqId);
+      saveState();
+      renderApp();
+      showToast('Request rejected.');
+    }
+
+    // Renderers
+    function renderChrome() {
+      const fighter = state.fighters.find(f => f.code === state.activeFighterCode) || state.fighters[0];
+      const leader = state.leaders.find(l => l.code === state.activeLeaderCode) || state.leaders[0];
+
+      document.getElementById('topQuickBar').innerHTML = `
+        <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-950">
+          Fighter: <span class="font-mono">#${fighter.code}</span>
+        </span>
+        <span class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950">
+          Leader: <span class="font-mono">#${leader.code}</span>
+        </span>
+        <button type="button" onclick="resetDemoData()" class="px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white hover:bg-stone-100 text-xs font-bold text-stone-600 cursor-pointer">
+          Reset
+        </button>
+      `;
+
+      const styles = {
+        fighter: state.mode === 'fighter' ? 'bg-white/20 border-amber-400 shadow-lg' : 'bg-black/25 border-white/15 hover:bg-white/10',
+        leader: state.mode === 'leader' ? 'bg-white/20 border-emerald-400 shadow-lg' : 'bg-black/25 border-white/15 hover:bg-white/10',
+        admin: state.mode === 'admin' ? 'bg-white/20 border-amber-300 shadow-lg' : 'bg-black/25 border-white/15 hover:bg-white/10'
+      };
+      document.getElementById('cardModeFighter').className = `text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md ${styles.fighter}`;
+      document.getElementById('cardModeLeader').className = `text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md ${styles.leader}`;
+      document.getElementById('cardModeAdmin').className = `text-left p-5 rounded-2xl border-2 transition-all cursor-pointer flex flex-col justify-between backdrop-blur-md ${styles.admin}`;
+
+      const pill = document.getElementById('adminPendingPill');
+      pill.textContent = state.pendingLeaders.length > 0 ? `${state.pendingLeaders.length} Pending` : 'Admin';
+
+      document.getElementById('compactFooterStats').innerHTML = `
+        <div class="flex flex-wrap items-center gap-4">
+          <span>🍽️ <strong>${state.metrics.mealsSaved.toLocaleString()}</strong> Meals Saved</span>
+          <span>🌱 <strong>${state.metrics.compostKg.toLocaleString()} kg</strong> Organic Compost</span>
+          <span>🌍 <strong>${state.metrics.co2Prevented.toLocaleString()} kg</strong> CO2 Prevented</span>
+        </div>
+        <span class="text-stone-500">Master Admin: momenahmedkassem@gmail.com</span>
+      `;
+    }
+
+    function renderWorkspace() {
+      const root = document.getElementById('mainWorkspace');
+
+      // 1. FIGHTER MODE
+      if (state.mode === 'fighter') {
+        const fighter = state.fighters.find(f => f.code === state.activeFighterCode) || state.fighters[0];
+        const myShipments = state.donations.filter(d => d.fighterCode === fighter.code);
+        const filteredFighters = state.fighters.filter(f => state.fighterFilter === 'all' || f.category === state.fighterFilter);
+        const previewMapUrl = buildMapLink(state.donationLocationText, state.donationMapUrl);
+
+        root.innerHTML = `
+          <div class="space-y-6">
+            <!-- Quick Sub-Switcher -->
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-stone-200">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 rounded-lg bg-[#064e3b] text-white font-mono text-xs font-black">#${fighter.code}</span>
+                <span class="font-extrabold text-sm text-stone-900">${esc(fighter.name)}</span>
+                <span class="text-xs text-stone-500">(${FIGHTER_CATEGORIES[fighter.category].singular})</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="state.fighterSubView='donate'; renderWorkspace();" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${state.fighterSubView === 'donate' ? 'bg-[#d97706] text-white' : 'bg-stone-100 text-stone-700'}">
+                  1. Donate & Send Location
+                </button>
+                <button type="button" onclick="state.fighterSubView='register'; renderWorkspace();" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${state.fighterSubView === 'register' ? 'bg-[#064e3b] text-white' : 'bg-stone-100 text-stone-700'}">
+                  2. Fighters (Restaurants • Homes • Hotels)
+                </button>
+              </div>
+            </div>
+
+            ${state.fighterSubView === 'donate' ? `
+              <div class="grid lg:grid-cols-12 gap-6 items-start">
+                <!-- Direct 5-Digit Leader Code Input + Location Sharing -->
+                <div class="lg:col-span-7 bg-white rounded-3xl border border-stone-200 p-6 space-y-5">
+                  <div>
+                    <label class="block text-sm font-extrabold text-stone-900 mb-2">Enter 5-Digit Leader Code</label>
+                    <form onsubmit="lookupLeader(event)" class="flex gap-2.5">
+                      <input
+                        type="text"
+                        maxlength="5"
+                        inputmode="numeric"
+                        value="${esc(state.lookupCode)}"
+                        oninput="state.lookupCode = this.value.replace(/\\D/g, '').slice(0, 5)"
+                        placeholder="20455"
+                        class="flex-1 px-4 py-3 rounded-xl bg-[#fdfbf7] border-2 border-stone-300 focus:border-[#064e3b] focus:outline-none text-center font-mono text-xl font-black tracking-[0.3em]"
+                      />
+                      <button type="submit" class="px-5 py-3 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white font-extrabold text-sm cursor-pointer">
+                        Verify
+                      </button>
+                    </form>
+                    <div class="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs text-stone-500">
+                      <span>Quick codes:</span>
+                      <button type="button" onclick="fillDemoLeader('10001')" class="px-2 py-0.5 rounded bg-stone-100 hover:bg-amber-100 font-mono font-bold text-stone-800 cursor-pointer">10001</button>
+                      <button type="button" onclick="fillDemoLeader('20455')" class="px-2 py-0.5 rounded bg-stone-100 hover:bg-orange-100 font-mono font-bold text-stone-800 cursor-pointer">20455 (Charity)</button>
+                      <button type="button" onclick="fillDemoLeader('30912')" class="px-2 py-0.5 rounded bg-stone-100 hover:bg-emerald-100 font-mono font-bold text-stone-800 cursor-pointer">30912 (Compost)</button>
+                    </div>
+                  </div>
+
+                  ${state.lookupError ? `<div class="p-3 rounded-xl bg-red-50 text-red-700 text-xs font-bold">${esc(state.lookupError)}</div>` : ''}
+
+                  ${state.verifiedLeader ? `
+                    <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 flex items-center justify-between gap-3">
+                      <div>
+                        <span class="text-xs font-extrabold text-emerald-800">✓ Verified Leader (#${state.verifiedLeader.code})</span>
+                        <div class="font-black text-base text-stone-900">${esc(state.verifiedLeader.name)} — ${esc(state.verifiedLeader.org)}</div>
+                        <div class="text-xs text-stone-600">${esc(state.verifiedLeader.specialtyLabel)} • ${esc(state.verifiedLeader.neighborhood)}</div>
+                      </div>
+                    </div>
+
+                    <form onsubmit="sendDonation(event)" class="space-y-4 pt-2 border-t border-stone-100">
+                      <div class="grid grid-cols-2 gap-2.5">
+                        <button type="button" onclick="state.donationStream='fresh'; renderWorkspace();" class="p-3 rounded-xl border-2 text-left cursor-pointer ${state.donationStream === 'fresh' ? 'border-[#d97706] bg-orange-50' : 'border-stone-200'}">
+                          <div class="font-extrabold text-xs">🍎 Fresh Edible Food</div>
+                          <div class="text-[11px] text-stone-500">Community meals</div>
+                        </button>
+                        <button type="button" onclick="state.donationStream='spoiled'; renderWorkspace();" class="p-3 rounded-xl border-2 text-left cursor-pointer ${state.donationStream === 'spoiled' ? 'border-[#047857] bg-emerald-50' : 'border-stone-200'}">
+                          <div class="font-extrabold text-xs">🍌 Spoiled / Scraps</div>
+                          <div class="text-[11px] text-stone-500">Organic compost</div>
+                        </button>
+                      </div>
+
+                      <div class="grid sm:grid-cols-3 gap-3">
+                        <div class="sm:col-span-2">
+                          <input type="text" required value="${esc(state.donationDesc)}" oninput="state.donationDesc=this.value" placeholder="What are you donating? (e.g., 20 meals or 15kg fruit peels)" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+                        </div>
+                        <div>
+                          <input type="number" min="1" required value="${state.donationWeight}" oninput="state.donationWeight=this.value" placeholder="Weight (kg)" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold" />
+                        </div>
+                      </div>
+
+                      <!-- PICKUP LOCATION BOX (GPS + ADDRESS / GOOGLE MAPS LINK) -->
+                      <div class="p-3.5 rounded-2xl bg-[#fdfbf7] border border-stone-300 space-y-2.5">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <span class="text-xs font-extrabold text-stone-900 flex items-center gap-1.5">
+                            <i data-lucide="map-pin" class="w-4 h-4 text-[#d97706]"></i>
+                            <span>Pickup Location (Sent to Leader)</span>
+                          </span>
+                          <div class="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onclick="detectMyGPS('donation')"
+                              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#064e3b] hover:bg-[#047857] text-white text-[11px] font-extrabold cursor-pointer"
+                            >
+                              <i data-lucide="crosshair" class="w-3 h-3"></i>
+                              <span>${state.gpsLoading ? 'Locating...' : 'Use My GPS'}</span>
+                            </button>
+                            <a
+                              href="${esc(previewMapUrl)}"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-stone-300 hover:bg-stone-100 text-stone-800 text-[11px] font-bold"
+                            >
+                              <i data-lucide="external-link" class="w-3 h-3"></i>
+                              <span>Preview Map</span>
+                            </a>
+                          </div>
+                        </div>
+
+                        <input
+                          type="text"
+                          required
+                          value="${esc(state.donationLocationText)}"
+                          oninput="state.donationLocationText=this.value; state.donationMapUrl='';"
+                          placeholder="Street address, landmark, or paste Google Maps link"
+                          class="w-full px-3.5 py-2 rounded-xl bg-white border border-stone-300 text-xs font-medium"
+                        />
+                      </div>
+
+                      <input type="text" value="${esc(state.donationNotes)}" oninput="state.donationNotes=this.value" placeholder="Pickup window / gate notes (optional)" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+
+                      <button type="submit" class="w-full py-3 rounded-xl bg-[#d97706] hover:bg-[#ea580c] text-white font-extrabold text-sm cursor-pointer">
+                        Send Shipment & Location to ${esc(state.verifiedLeader.name)}
+                      </button>
+                    </form>
+                  ` : ''}
+                </div>
+
+                <!-- Recent Shipments -->
+                <div class="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-6">
+                  <h3 class="text-sm font-black text-stone-900 mb-3">Your Shipments (#${fighter.code})</h3>
+                  <div class="space-y-2.5 max-h-[450px] overflow-y-auto custom-scroll">
+                    ${myShipments.length === 0 ? `<p class="text-xs text-stone-500">No shipments yet.</p>` : myShipments.map(d => {
+                      const mapHref = buildMapLink(d.pickupLocation, d.mapUrl);
+                      return `
+                      <div class="p-3.5 rounded-2xl bg-[#fdfbf7] border border-stone-200 flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="text-xs font-extrabold text-stone-900 truncate">${d.stream === 'fresh' ? '🍎' : '🌱'} ${esc(d.itemsDesc)}</div>
+                          <div class="text-[11px] text-stone-500">To #${d.leaderCode} • ${d.weightKg} kg • <strong>${d.status}</strong></div>
+                          <div class="text-[11px] text-stone-600 truncate mt-0.5">📍 ${esc(d.pickupLocation || 'Cairo')}</div>
+                        </div>
+                        <div class="flex items-center gap-1.5 shrink-0">
+                          <a href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-950 text-xs font-extrabold" title="Open Location on Google Maps">Map</a>
+                          <button type="button" onclick="openHandoverModal('${d.id}')" class="px-2.5 py-1.5 rounded-lg bg-white border border-stone-300 text-xs font-bold cursor-pointer">QR</button>
+                        </div>
+                      </div>
+                    `;
+                    }).join('')}
+                  </div>
+                </div>
+              </div>
+            ` : `
+              <!-- Fighters Directory & Instant Registration -->
+              <div class="grid lg:grid-cols-12 gap-6 items-start">
+                <form onsubmit="createFighter(event)" class="lg:col-span-5 bg-white rounded-3xl border border-stone-200 p-6 space-y-4">
+                  <h3 class="text-base font-black text-stone-900">Get Your 5-Digit Fighter Code</h3>
+                  <div class="grid grid-cols-3 gap-2">
+                    ${Object.values(FIGHTER_CATEGORIES).map(c => `
+                      <button type="button" onclick="state.newFighterCat='${c.id}'; renderWorkspace();" class="p-2.5 rounded-xl border-2 text-center cursor-pointer ${state.newFighterCat === c.id ? 'border-[#064e3b] bg-emerald-50 text-[#064e3b]' : 'border-stone-200 text-stone-600'}">
+                        <i data-lucide="${c.icon}" class="w-4 h-4 mx-auto mb-1"></i>
+                        <div class="text-xs font-extrabold">${c.label}</div>
+                      </button>
+                    `).join('')}
+                  </div>
+                  <input type="text" required value="${esc(state.newFighterName)}" oninput="state.newFighterName=this.value" placeholder="Restaurant / Home / Hotel Name" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+                  <select onchange="state.newFighterArea=this.value" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold">
+                    ${NEIGHBORHOODS.map(a => `<option value="${a}" ${state.newFighterArea === a ? 'selected' : ''}>${a}</option>`).join('')}
+                  </select>
+                  <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                      <span class="text-xs font-bold text-stone-600">Default Pickup Location</span>
+                      <button type="button" onclick="detectMyGPS('fighter_signup')" class="text-[11px] font-extrabold text-[#064e3b] underline cursor-pointer">
+                        ${state.gpsLoading ? 'Locating...' : '📍 Use My GPS'}
+                      </button>
+                    </div>
+                    <input type="text" value="${esc(state.newFighterAddress)}" oninput="state.newFighterAddress=this.value; state.newFighterMapUrl='';" placeholder="Street address or Google Maps link" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-xs" />
+                  </div>
+                  <button type="submit" class="w-full py-3 rounded-xl bg-[#064e3b] text-white font-extrabold text-sm cursor-pointer">
+                    Create Fighter & Get 5-Digit Code
+                  </button>
+                </form>
+
+                <div class="lg:col-span-7 space-y-3">
+                  <div class="flex flex-wrap gap-1.5">
+                    <button type="button" onclick="state.fighterFilter='all'; renderWorkspace();" class="px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${state.fighterFilter === 'all' ? 'bg-stone-900 text-white' : 'bg-white border border-stone-200'}">All (${state.fighters.length})</button>
+                    ${Object.values(FIGHTER_CATEGORIES).map(c => `
+                      <button type="button" onclick="state.fighterFilter='${c.id}'; renderWorkspace();" class="px-3 py-1 rounded-lg text-xs font-bold cursor-pointer ${state.fighterFilter === c.id ? 'bg-[#d97706] text-white' : 'bg-white border border-stone-200'}">${c.label}</button>
+                    `).join('')}
+                  </div>
+                  <div class="grid sm:grid-cols-2 gap-3">
+                    ${filteredFighters.map(f => `
+                      <div class="p-4 rounded-2xl bg-white border ${f.code === state.activeFighterCode ? 'border-[#064e3b]' : 'border-stone-200'} flex items-center justify-between gap-2">
+                        <div class="min-w-0">
+                          <div class="text-[11px] font-bold text-stone-500">${FIGHTER_CATEGORIES[f.category].label} • ${esc(f.neighborhood)}</div>
+                          <div class="font-extrabold text-sm text-stone-900 truncate">${esc(f.name)}</div>
+                          <div class="text-xs font-mono font-black text-[#064e3b] mt-0.5">#${f.code}</div>
+                        </div>
+                        <button type="button" onclick="switchFighter('${f.code}')" class="shrink-0 px-3 py-1.5 rounded-xl bg-[#f4efe6] hover:bg-[#d97706] hover:text-white text-xs font-extrabold cursor-pointer">
+                          Use
+                        </button>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
+              </div>
+            `}
+          </div>
+        `;
+      }
+
+      // 2. LEADER MODE (INBOX WITH GOOGLE MAPS LOCATION BUTTON OR APPLY)
+      else if (state.mode === 'leader') {
+        const leader = state.leaders.find(l => l.code === state.activeLeaderCode) || state.leaders[0];
+        const inbox = state.donations.filter(d => d.leaderCode === leader.code);
+
+        root.innerHTML = `
+          <div class="space-y-6">
+            <div class="flex flex-wrap items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-stone-200">
+              <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 rounded-lg bg-stone-900 text-amber-300 font-mono text-xs font-black">#${leader.code}</span>
+                <span class="font-extrabold text-sm text-stone-900">${esc(leader.name)}</span>
+                <span class="text-xs text-stone-500">(${esc(leader.specialtyLabel)})</span>
+              </div>
+              <div class="flex items-center gap-2">
+                <button type="button" onclick="state.leaderSubView='inbox'; renderWorkspace();" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${state.leaderSubView === 'inbox' ? 'bg-[#064e3b] text-white' : 'bg-stone-100 text-stone-700'}">
+                  Leader Inbox (${inbox.length})
+                </button>
+                <button type="button" onclick="state.leaderSubView='apply'; renderWorkspace();" class="px-3.5 py-1.5 rounded-xl text-xs font-extrabold cursor-pointer ${state.leaderSubView === 'apply' ? 'bg-[#d97706] text-white' : 'bg-stone-100 text-stone-700'}">
+                  Apply as New Leader
+                </button>
+              </div>
+            </div>
+
+            ${state.leaderSubView === 'inbox' ? `
+              <div class="grid lg:grid-cols-12 gap-6 items-start">
+                <form onsubmit="loginLeader(event)" class="lg:col-span-4 bg-white rounded-3xl border border-stone-200 p-5 space-y-3">
+                  <label class="block text-xs font-extrabold text-stone-700">Switch Leader (5-Digit Code)</label>
+                  <div class="flex gap-2">
+                    <input type="text" maxlength="5" value="${esc(state.leaderCodeLogin)}" oninput="state.leaderCodeLogin=this.value.replace(/\\D/g,'').slice(0,5)" placeholder="20455" class="flex-1 px-3 py-2 rounded-xl bg-[#fdfbf7] border border-stone-300 text-center font-mono font-black tracking-widest" />
+                    <button type="submit" class="px-4 py-2 rounded-xl bg-stone-900 text-white text-xs font-extrabold cursor-pointer">Open</button>
+                  </div>
+                </form>
+
+                <div class="lg:col-span-8 bg-white rounded-3xl border border-stone-200 p-6 space-y-3">
+                  <h3 class="text-base font-black text-stone-900">Incoming Shipments & Locations for #${leader.code}</h3>
+                  ${inbox.length === 0 ? `<p class="text-xs text-stone-500">No shipments assigned to this code yet.</p>` : inbox.map(d => {
+                    const mapHref = buildMapLink(d.pickupLocation, d.mapUrl);
+                    return `
+                    <div class="p-4 rounded-2xl bg-[#fdfbf7] border border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="text-xs font-extrabold">${d.stream === 'fresh' ? '🍎 Edible Meals' : '🌱 Organic Compost'} • <strong>${d.weightKg} kg</strong></div>
+                        <div class="font-bold text-sm text-stone-900">${esc(d.itemsDesc)}</div>
+                        <div class="text-xs text-stone-600">From <strong>${esc(d.fighterName)}</strong> (#${d.fighterCode}) • PIN: <span class="font-mono font-bold">${d.pin}</span></div>
+                        <div class="text-xs font-semibold text-emerald-900">📍 ${esc(d.pickupLocation || 'Cairo')}</div>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <a href="${esc(mapHref)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-extrabold">
+                          <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                          <span>Open Location</span>
+                        </a>
+                        <button type="button" onclick="openHandoverModal('${d.id}')" class="px-3.5 py-2 rounded-xl bg-[#064e3b] text-white text-xs font-extrabold cursor-pointer">
+                          ${d.status === 'Completed' ? 'Completed ✓' : 'Verify QR'}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : `
+              <form onsubmit="submitLeaderApp(event)" class="max-w-lg mx-auto bg-white rounded-3xl border border-stone-200 p-6 space-y-4">
+                <div class="text-xs font-bold text-amber-900 bg-amber-50 border border-amber-200 p-3 rounded-xl">
+                  Reviewed by Master Leader <strong>Momen Ahmed Kassem</strong> (momenahmedkassem@gmail.com) to issue your 5-digit code.
+                </div>
+                ${state.appSubmitted ? `<div class="p-3 rounded-xl bg-emerald-50 text-emerald-900 text-xs font-bold">✓ Submitted! Master Admin can now approve it.</div>` : ''}
+                <input type="text" required value="${esc(state.appName)}" oninput="state.appName=this.value" placeholder="Your Full Name" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+                <input type="text" required value="${esc(state.appOrg)}" oninput="state.appOrg=this.value" placeholder="Charity or Compost Facility Name" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+                <div class="grid grid-cols-2 gap-3">
+                  <select onchange="state.appSpec=this.value" class="px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold">
+                    <option value="charity">Charity (Meals)</option>
+                    <option value="compost">Compost (Scraps)</option>
+                    <option value="both">Both Streams</option>
+                  </select>
+                  <select onchange="state.appArea=this.value" class="px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-bold">
+                    ${NEIGHBORHOODS.map(a => `<option value="${a}">${a}</option>`).join('')}
+                  </select>
+                </div>
+                <input type="text" required value="${esc(state.appPhone)}" oninput="state.appPhone=this.value" placeholder="Phone Number" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm" />
+                <button type="submit" class="w-full py-3 rounded-xl bg-[#064e3b] text-white font-extrabold text-sm cursor-pointer">
+                  Submit Leader Request
+                </button>
+              </form>
+            `}
+          </div>
+        `;
+      }
+
+      // 3. MASTER ADMIN MODE (Momen Ahmed Kassem)
+      else {
+        if (!state.isMasterLoggedIn) {
+          root.innerHTML = `
+            <form onsubmit="loginAdmin(event)" class="max-w-md mx-auto bg-white rounded-3xl border-2 border-stone-900 p-6 space-y-4">
+              <div class="flex items-center gap-2.5">
+                <i data-lucide="crown" class="w-5 h-5 text-[#d97706]"></i>
+                <h2 class="text-lg font-black text-stone-900">Master Admin Login</h2>
+              </div>
+              <input type="email" required value="${esc(state.adminEmail)}" oninput="state.adminEmail=this.value" placeholder="momenahmedkassem@gmail.com" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-mono" />
+              <input type="password" required value="${esc(state.adminPass)}" oninput="state.adminPass=this.value" placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl bg-[#fdfbf7] border border-stone-300 text-sm font-mono" />
+              ${state.adminError ? `<div class="text-xs font-bold text-red-700">${esc(state.adminError)}</div>` : ''}
+              <button type="submit" class="w-full py-3 rounded-xl bg-stone-900 text-amber-300 font-extrabold text-sm cursor-pointer">Sign In</button>
+            </form>
+          `;
+        } else {
+          root.innerHTML = `
+            <div class="space-y-6">
+              <div class="p-4 rounded-2xl bg-stone-900 text-white flex items-center justify-between">
+                <div>
+                  <div class="text-xs text-amber-300 font-bold">Master Admin • #10001</div>
+                  <div class="font-black text-base">Momen Ahmed Kassem</div>
+                </div>
+                <button type="button" onclick="state.isMasterLoggedIn=false; saveState(); renderApp();" class="px-3 py-1.5 rounded-lg bg-white/15 text-xs font-bold cursor-pointer">Sign Out</button>
+              </div>
+
+              <!-- Pending Leader Approvals -->
+              <div class="bg-white rounded-3xl border-2 border-amber-300 p-6 space-y-3">
+                <h3 class="text-base font-black text-stone-900">Pending Leader Requests (${state.pendingLeaders.length})</h3>
+                ${state.pendingLeaders.length === 0 ? `<p class="text-xs text-stone-500">No pending requests.</p>` : state.pendingLeaders.map(r => `
+                  <div class="p-4 rounded-2xl bg-[#fdfbf7] border border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div class="font-extrabold text-sm">${esc(r.name)} — ${esc(r.org)}</div>
+                      <div class="text-xs text-stone-500">${esc(r.specialtyLabel)} • ${esc(r.neighborhood)} • ${esc(r.phone)}</div>
+                    </div>
+                    <div class="flex gap-2">
+                      <button type="button" onclick="approveLeader('${r.id}')" class="px-3.5 py-2 rounded-xl bg-[#064e3b] text-white text-xs font-extrabold cursor-pointer">Approve & Issue 5-Digit Code</button>
+                      <button type="button" onclick="rejectLeader('${r.id}')" class="px-3 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-bold cursor-pointer">Reject</button>
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+
+              <!-- Active Codes Directory -->
+              <div class="grid md:grid-cols-2 gap-6">
+                <div class="bg-white rounded-3xl border border-stone-200 p-5 space-y-2">
+                  <h4 class="text-sm font-black">Approved Leaders (${state.leaders.length})</h4>
+                  ${state.leaders.map(l => `
+                    <div class="p-3 rounded-xl bg-[#fdfbf7] border border-stone-200 flex justify-between items-center text-xs">
+                      <span><strong>${esc(l.name)}</strong> (${esc(l.org)})</span>
+                      <span class="font-mono font-black px-2 py-0.5 rounded bg-stone-900 text-amber-300">#${l.code}</span>
+                    </div>
+                  `).join('')}
+                </div>
+                <div class="bg-white rounded-3xl border border-stone-200 p-5 space-y-2">
+                  <h4 class="text-sm font-black">Registered Fighters (${state.fighters.length})</h4>
+                  ${state.fighters.map(f => `
+                    <div class="p-3 rounded-xl bg-[#fdfbf7] border border-stone-200 flex justify-between items-center text-xs">
+                      <span><strong>${esc(f.name)}</strong> (${FIGHTER_CATEGORIES[f.category].label})</span>
+                      <span class="font-mono font-black px-2 py-0.5 rounded bg-emerald-900 text-white">#${f.code}</span>
+                    </div>
+                  `).join('')}
+                </div>
+              </div>
+            </div>
+          `;
+        }
+      }
+    }
+
+    function renderApp() {
+      renderChrome();
+      renderWorkspace();
+      refreshIcons();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      initFallingFoodLayer();
+      renderApp();
+    });
+  </script>
+  <script src="/js/backend-bridge.js"></script>
+</body>
+</html>
