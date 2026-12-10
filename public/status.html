@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>حالة النظام — SufraGreen</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px; background: #f7f5ef; color: #1c1917;
+    font-family: "Segoe UI", Tahoma, "Noto Naskh Arabic", system-ui, sans-serif;
+    -webkit-text-size-adjust: 100%;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #78716c; font-size: 13px; margin-bottom: 20px; }
+  .card { background: #fff; border: 1px solid #e7e5e4; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .hero { display: flex; align-items: center; gap: 14px; }
+  .dot { width: 16px; height: 16px; border-radius: 50%; flex: 0 0 auto; background: #a8a29e; }
+  .ok .dot { background: #059669; box-shadow: 0 0 0 5px #05966922; }
+  .bad .dot { background: #dc2626; box-shadow: 0 0 0 5px #dc262622; }
+  .warn .dot { background: #d97706; box-shadow: 0 0 0 5px #d9770622; }
+  .hero b { font-size: 17px; display: block; }
+  .hero span { font-size: 13px; color: #78716c; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td { padding: 9px 0; border-bottom: 1px solid #f1f0ec; }
+  tr:last-child td { border-bottom: 0; }
+  td:first-child { color: #57534e; }
+  td:last-child { text-align: left; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .note { font-size: 12px; color: #78716c; margin-top: 10px; line-height: 1.7; }
+  .bar { height: 8px; border-radius: 99px; background: #e7e5e4; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; background: #059669; }
+  .bar i.hi { background: #d97706; }
+  a { color: #047857; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>حالة نظام SufraGreen</h1>
+  <div class="sub" id="stamp">بنجيب الحالة…</div>
+
+  <div class="card hero" id="hero">
+    <div class="dot"></div>
+    <div><b id="headline">بنتأكد…</b><span id="detail">لحظة واحدة</span></div>
+  </div>
+
+  <div class="card hidden" id="adminCard">
+    <table id="adminTable"></table>
+    <div class="note" id="storageNote"></div>
+  </div>
+
+  <div class="card hidden" id="warnCard" style="border-color:#fcd34d;background:#fffbeb">
+    <b style="font-size:14px">محتاج انتباه</b>
+    <div class="note" id="warnList" style="color:#92400e"></div>
+  </div>
+
+  <div class="card">
+    <table id="baseTable"></table>
+    <div class="note">
+      الصفحة دي بتقرأ من نفس السيرفر اللي بيشغّل الموقع. لو النتيجة خضرا يبقى كل حاجة شغالة.
+      تفاصيل النسخ الاحتياطي والأعداد بتظهر لو دخلت كأدمن.
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  function fmtBytes(n) {
+    if (!n && n !== 0) return '—';
+    var u = ['بايت', 'كيلو', 'ميجا', 'جيجا'], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return (i ? n.toFixed(1) : n) + ' ' + u[i];
+  }
+  function fmtAge(iso) {
+    if (!iso) return '—';
+    var h = (Date.now() - new Date(iso).getTime()) / 36e5;
+    if (h < 1) return 'من أقل من ساعة';
+    if (h < 24) return 'من ' + Math.round(h) + ' ساعة';
+    return 'من ' + Math.round(h / 24) + ' يوم';
+  }
+  function row(k, v) { return '<tr><td>' + k + '</td><td>' + v + '</td></tr>'; }
+
+  fetch('/api/status', { credentials: 'same-origin', cache: 'no-store' })
+    .then(function (r) { return r.json(); })
+    .then(function (s) {
+      var hero = document.getElementById('hero');
+      var healthy = !!s.ok;
+      hero.className = 'card hero ' + (healthy ? 'ok' : 'bad');
+      document.getElementById('headline').textContent = healthy ? 'النظام شغال تمام' : 'فيه مشكلة';
+      var up = Math.round(s.uptimeSeconds || 0);
+      var upText = up < 120 ? 'شغال دلوقتي' : (up < 7200 ? 'شغال من ' + Math.round(up / 60) + ' دقيقة' : 'شغال من ' + Math.round(up / 3600) + ' ساعة');
+      document.getElementById('detail').textContent = healthy
+        ? 'الإصدار ' + s.version + ' · ' + upText
+        : (s.databaseError || 'قاعدة البيانات مش راضية ترد');
+      document.getElementById('stamp').textContent = 'آخر فحص: ' + new Date().toLocaleString('ar-EG-u-nu-latn');
+
+      var base = row('الإصدار', s.version)
+        + row('قاعدة البيانات', s.database === 'ok' ? 'سليمة' : 'فيها مشكلة')
+        + row('مجلد البيانات', s.dataDirWritable ? 'قابل للكتابة' : 'مش قابل للكتابة');
+      document.getElementById('baseTable').innerHTML = base;
+
+      if (s.admin) {
+        var a = s.admin;
+        document.getElementById('adminCard').className = 'card';
+        document.getElementById('adminTable').innerHTML =
+          row('المطابخ', a.counts.kitchens)
+          + row('الجمعيات المعتمدة', a.counts.partners)
+          + row('الشحنات', a.counts.shipments)
+          + row('شحنات مستنية رد', a.counts.pending)
+          + row('نسخ احتياطية محفوظة', a.backups.count)
+          + row('آخر نسخة', a.backups.newest ? fmtAge(a.backups.newest) : 'لسه مفيش')
+          + row('المساحة المستخدمة', fmtBytes(a.dataBytes));
+        var pct = Math.min(100, Math.round((a.dataBytes / (1024 * 1024 * 1024)) * 100));
+        var width = pct < 1 ? 0 : pct;
+        document.getElementById('storageNote').innerHTML =
+          'المساحة المتاحة على الخطة المجانية جيجا واحدة. المستخدم منها ' + (pct < 1 ? 'أقل من 1' : pct) + '%' +
+          '<div class="bar"><i class="' + (pct > 70 ? 'hi' : '') + '" style="width:' + width + '%"></i></div>';
+        if (a.warnings && a.warnings.length) {
+          document.getElementById('warnCard').className = 'card';
+          document.getElementById('warnList').innerHTML = a.warnings.join('<br>');
+        }
+      }
+    })
+    .catch(function (e) {
+      var hero = document.getElementById('hero');
+      hero.className = 'card hero bad';
+      document.getElementById('headline').textContent = 'مش قادر أوصل للسيرفر';
+      document.getElementById('detail').textContent = 'جرّب تحديث الصفحة بعد شوية.';
+      document.getElementById('stamp').textContent = e.message || '';
+    });
+})();
+</script>
+</body>
+</html>

@@ -1607,6 +1607,65 @@ function healthPayload() {
   };
 }
 
+// حجم مجلد البيانات — بيتحسب مرة كل 5 دقايق مش مع كل طلب
+let dataBytesCache = { at: 0, bytes: 0 };
+function dataDirBytes() {
+  if (Date.now() - dataBytesCache.at < 5 * 60e3) return dataBytesCache.bytes;
+  let total = 0;
+  const walk = (dir) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const full = path.join(dir, e.name);
+      try {
+        if (e.isDirectory()) walk(full);
+        else total += fs.statSync(full).size;
+      } catch (_) {}
+    }
+  };
+  walk(DATA_DIR);
+  dataBytesCache = { at: Date.now(), bytes: total };
+  return total;
+}
+
+function backupInfo() {
+  try {
+    const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort();
+    const newest = files[files.length - 1];
+    return {
+      count: files.length,
+      newest: newest ? fs.statSync(path.join(BACKUP_DIR, newest)).mtime.toISOString() : null
+    };
+  } catch { return { count: 0, newest: null }; }
+}
+
+// صفحة الحالة: العام بيشوف إن النظام شغال بس، والأدمن بيشوف الأعداد والنسخ والمساحة
+function statusPayload(session) {
+  const h = healthPayload();
+  const out = { ok: h.ok, version: h.version, uptimeSeconds: h.uptimeSeconds, database: h.database, databaseError: h.databaseError, dataDirWritable: h.dataDirWritable };
+  const isAdmin = !!session && session.role === 'admin';
+  if (!isAdmin) return out;
+  const backups = backupInfo();
+  const bytes = dataDirBytes();
+  const warnings = [];
+  if (!backups.count) warnings.push('مفيش نسخة احتياطية لسه — أول نسخة بتتعمل بعد دقيقة من التشغيل.');
+  else if (Date.now() - new Date(backups.newest).getTime() > 48 * 36e5) warnings.push('آخر نسخة احتياطية بقالها أكتر من يومين.');
+  if (bytes > 700 * 1024 * 1024) warnings.push('المساحة المستخدمة عدّت 700 ميجا من الجيجا المتاحة.');
+  if (isPlaceholderPassword()) warnings.push('باسورد الأدمن لسه الباسورد المؤقت — غيّره من داخل الموقع.');
+  out.admin = {
+    counts: {
+      kitchens: db.prepare('SELECT COUNT(*) c FROM fighters').get().c,
+      partners: db.prepare("SELECT COUNT(*) c FROM leaders WHERE status = 'approved'").get().c,
+      shipments: db.prepare('SELECT COUNT(*) c FROM donations').get().c,
+      pending: db.prepare("SELECT COUNT(*) c FROM donations WHERE status = 'Pending Pickup'").get().c
+    },
+    backups,
+    dataBytes: bytes,
+    warnings
+  };
+  return out;
+}
+
 function isPlaceholderPassword() {
   const l = db.prepare('SELECT password_hash FROM leaders WHERE is_master = 1').get();
   if (!l || !l.password_hash) return true;
@@ -1625,6 +1684,7 @@ const server = http.createServer(async (req, res) => {
   });
   try {
     if (url.pathname === '/api/health') return json(res, 200, healthPayload());
+    if (url.pathname === '/api/status') return json(res, 200, statusPayload(getSession(req)));
     if (overRateLimit(req)) {
       res.setHeader('Retry-After', '60');
       return json(res, 429, { error: 'Too many requests. Slow down and try again in a minute.' });
@@ -1648,6 +1708,7 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(adminAnalyticsHtml());
     }
+    if (url.pathname === '/status' || url.pathname === '/status/') return serveStatic(req, res, { pathname: '/status.html' });
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'That action is not available here. Reload the page and try again.' });
     return serveStatic(req, res, url);
