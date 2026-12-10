@@ -566,22 +566,22 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && p === 'auth/fighter') {
-    need(!tooManyAttempts(req, 'fighter'), 'Too many attempts. Try again in 15 minutes.', 429);
+    need(!tooManyAttempts(req, 'fighter'), 'Too many tries from this device. Wait 15 minutes, then try again.', 429);
     const body = await readBody(req);
     const code = str(body.code, 10);
     const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(code);
-    if (!f) { recordFailure(req, 'fighter'); need(false, 'Invalid Fighter code.', 404); }
+    if (!f) { recordFailure(req, 'fighter'); need(false, 'Wrong kitchen code. Check the 5 digits and try again.', 404); }
     clearAttempts(req, 'fighter');
     setSession(req, res, 'fighter', f.id);
     return json(res, 200, { ok: true, session: { role: 'fighter', fighter: fighterOut(f) }, ...bootstrapPayload({ role: 'fighter', ref_id: f.id }) });
   }
 
   if (method === 'POST' && p === 'auth/leader') {
-    need(!tooManyAttempts(req, 'leader'), 'Too many attempts. Try again in 15 minutes.', 429);
+    need(!tooManyAttempts(req, 'leader'), 'Too many tries from this device. Wait 15 minutes, then try again.', 429);
     const body = await readBody(req);
     const code = str(body.code, 10);
     const l = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(code);
-    if (!l) { recordFailure(req, 'leader'); need(false, 'Invalid or unapproved Leader code.', 404); }
+    if (!l) { recordFailure(req, 'leader'); need(false, 'This partner code is not approved yet. Ask the admin to approve the partner.', 404); }
     clearAttempts(req, 'leader');
     const role = l.is_master ? 'admin' : 'leader';
     setSession(req, res, role, l.id);
@@ -589,12 +589,12 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && p === 'auth/admin') {
-    need(!tooManyAttempts(req, 'admin'), 'Too many attempts. Try again in 15 minutes.', 429);
+    need(!tooManyAttempts(req, 'admin'), 'Too many tries from this device. Wait 15 minutes, then try again.', 429);
     const body = await readBody(req);
     const email = str(body.email, 200).toLowerCase();
     const pass = typeof body.password === 'string' ? body.password : '';
     const l = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 AND lower(email) = ?').get(email);
-    if (!l || !verifyPassword(pass, l.password_hash)) { recordFailure(req, 'admin'); need(false, 'Invalid email or password.', 401); }
+    if (!l || !verifyPassword(pass, l.password_hash)) { recordFailure(req, 'admin'); need(false, 'Wrong email or password. Check both and try again.', 401); }
     clearAttempts(req, 'admin');
     setSession(req, res, 'admin', l.id);
     audit('admin:' + l.id, 'admin.login', 'leader', l.id);
@@ -608,7 +608,7 @@ async function api(req, res, url) {
 
   // تسجيل الخروج من كل الأجهزة التانية مع إبقاء الجلسة الحالية
   if (method === 'POST' && p === 'auth/logout-all') {
-    need(!!session, 'Sign in first.', 401);
+    need(!!session, 'Sign in first, then try again.', 401);
     clearSessionsFor(session.ref_id, parseCookies(req).sg_sid);
     audit(session.role + ':' + session.ref_id, 'auth.logout_all', 'session', session.ref_id);
     return json(res, 200, { ok: true });
@@ -616,7 +616,7 @@ async function api(req, res, url) {
 
   if (method === 'GET' && parts[0] === 'leaders' && parts[1] === 'lookup') {
     const code = str(url.searchParams.get('code'), 10);
-    need(/^\d{5}$/.test(code), 'Enter a 5-digit Leader code.');
+    need(/^\d{5}$/.test(code), 'Enter the 5-digit partner code.');
     const l = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(code);
     need(!!l, `Code #${code} not found.`, 404);
     return json(res, 200, { leader: leaderOut(l), capacity: capacityFor(l.id) });
@@ -625,7 +625,7 @@ async function api(req, res, url) {
   if (method === 'POST' && p === 'fighters') {
     const body = await readBody(req);
     const name = str(body.name, 120);
-    need(name, 'Fighter name is required.');
+    need(name, 'Add the kitchen name.');
     const category = ['restaurant', 'home', 'hotel'].includes(body.category) ? body.category : 'restaurant';
     const id = nextId('fighters', 'F-', 101);
     const code = uniqueCode();
@@ -643,7 +643,7 @@ async function api(req, res, url) {
   if (method === 'POST' && p === 'leader-requests') {
     const body = await readBody(req);
     const name = str(body.name, 120), org = str(body.org, 120);
-    need(name && org, 'Name and organization are required.');
+    need(name && org, 'Add your name and your organization.');
     const specialty = ['charity', 'compost', 'both'].includes(body.specialty) ? body.specialty : 'charity';
     const id = nextId('leader_requests', 'REQ-', 501);
     db.prepare(`INSERT INTO leader_requests (id, name, org, specialty, neighborhood, phone, status, created_at)
@@ -656,19 +656,19 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && p === 'donations') {
-    need(!!session && session.role === 'fighter', 'Only a signed-in Fighter can create a shipment.', 403);
-    need(!overWriteLimit('donation:' + session.ref_id), 'Too many shipments in the last hour. Try again later.', 429);
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code to send food.', 403);
+    need(!overWriteLimit('donation:' + session.ref_id), 'You sent a lot in the last hour. Wait a bit, then send again.', 429);
     const body = await readBody(req);
     const fighter = db.prepare('SELECT * FROM fighters WHERE id = ?').get(session.ref_id);
-    need(!!fighter, 'Fighter not found.', 404);
+    need(!!fighter, 'No kitchen with that code. Check the 5 digits.', 404);
     const leaderCode = str(body.leaderCode, 10);
     const leader = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(leaderCode);
-    need(!!leader, 'Leader not found.', 404);
+    need(!!leader, 'That partner account no longer exists.', 404);
     const desc = str(body.itemsDesc, 300);
-    need(desc, 'Describe what you are donating.');
+    need(desc, 'Say what the food is. A few words is enough.');
     const stream = body.stream === 'spoiled' ? 'spoiled' : 'fresh';
     const weight = Number(body.weightKg);
-    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Weight must be a positive number.');
+    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Enter a weight above zero.');
     // سعة الشريك اليومية: لو الشحنة تكسّر سعته، نوقفها برسالة واضحة قبل ما تتحول لرفض
     const cap = capacityFor(leader.id);
     if (cap && cap.capacityKgDay > 0 && cap.remainingToday != null && weight > cap.remainingToday) {
@@ -682,8 +682,8 @@ async function api(req, res, url) {
     const useByRaw = str(body.useBy, 40);
     let useByMs = useByRaw ? new Date(useByRaw).getTime() : NaN;
     if (!Number.isFinite(useByMs)) useByMs = Date.now() + 12 * 36e5;
-    need(useByMs > Date.now() + 15 * 60e3, 'The use-by time must be at least 15 minutes from now.');
-    need(useByMs < Date.now() + MAX_USE_BY_DAYS * 864e5, 'Use-by cannot be more than 7 days away.');
+    need(useByMs > Date.now() + 15 * 60e3, 'Pick a use-by time at least 15 minutes from now, so a partner can reach you.');
+    need(useByMs < Date.now() + MAX_USE_BY_DAYS * 864e5, 'Pick a use-by time within the next 7 days.');
     const useBy = new Date(useByMs).toISOString();
     const allergens = cleanTags(body.allergens, ALLERGENS);
     const dietary = cleanTags(body.dietary, DIETARY);
@@ -704,25 +704,25 @@ async function api(req, res, url) {
   if (method === 'POST' && parts[0] === 'donations' && parts[2] === 'complete') {
     const id = parts[1];
     const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
-    need(!!row, 'Shipment not found.', 404);
-    need(!!session, 'Sign in to confirm a pickup.', 401);
+    need(!!row, 'That shipment is no longer in the system.', 404);
+    need(!!session, 'Sign in with your partner code to confirm this pickup.', 401);
     const allowed = session.role === 'admin'
       || (session.role === 'fighter' && row.fighter_id === session.ref_id)
       || (session.role === 'leader' && row.leader_id === session.ref_id);
-    need(allowed, 'This shipment is not yours to confirm.', 403);
-    need(row.status !== 'Completed', 'Shipment already completed.');
+    need(allowed, 'Only the kitchen that sent it can confirm the handover.', 403);
+    need(row.status !== 'Completed', 'This handover was already confirmed.');
     const body = await readBody(req, 5 * 1024 * 1024);
     let proofPath = row.proof_path || null;
     if (body && typeof body.proof === 'string' && body.proof.startsWith('data:image/')) {
       const m = body.proof.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/);
-      need(!!m, 'Unsupported image format.');
+      need(!!m, 'That image type is not supported. Use JPEG, PNG or WebP.');
       const buf = Buffer.from(m[2], 'base64');
-      need(buf.length > 512 && buf.length <= 3 * 1024 * 1024, 'Photo must be under 3 MB.');
+      need(buf.length > 512 && buf.length <= 3 * 1024 * 1024, 'That photo is too big. Use one under 3 MB.');
       // نتأكد إن ده فعلًا ملف صورة، مش نص متسمّى صورة
       const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
       const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
       const isWebp = buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP';
-      need(isJpeg || isPng || isWebp, 'That file is not a JPEG, PNG or WebP image.');
+      need(isJpeg || isPng || isWebp, 'Use a JPEG, PNG or WebP photo.');
       const ext = m[1] === 'jpeg' || m[1] === 'jpg' ? 'jpg' : m[1];
       const file = path.join(UPLOAD_DIR, id + '.' + ext);
       fs.writeFileSync(file, buf);
@@ -739,9 +739,9 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'approve') {
-    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
     const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
-    need(!!reqRow, 'Request not found or already handled.', 404);
+    need(!!reqRow, 'Someone already answered this request.', 404);
     const id = nextId('leaders', 'L-', 1, 3);
     const code = uniqueCode();
     const now = new Date().toISOString();
@@ -754,16 +754,16 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'reject') {
-    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
     const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
-    need(!!reqRow, 'Request not found or already handled.', 404);
+    need(!!reqRow, 'Someone already answered this request.', 404);
     db.prepare("UPDATE leader_requests SET status = 'rejected' WHERE id = ?").run(reqRow.id);
     audit('admin:' + session.ref_id, 'leader.rejected', 'leader_request', reqRow.id);
     return json(res, 200, { ok: true, ...bootstrapPayload(session) });
   }
 
   if (method === 'POST' && p === 'admin/reset') {
-    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
     db.exec('DELETE FROM shipment_messages; DELETE FROM sessions; DELETE FROM audit_log; DELETE FROM donations; DELETE FROM leader_requests; DELETE FROM leaders; DELETE FROM fighters;');
     seed();
     const first = db.prepare('SELECT * FROM fighters ORDER BY created_at ASC LIMIT 1').get();
@@ -772,7 +772,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && p === 'admin/audit') {
-    need(!!session && session.role === 'admin', 'Master Leader access only.', 403);
+    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
     return json(res, 200, { entries: db.prepare('SELECT * FROM audit_log ORDER BY id DESC LIMIT 100').all() });
   }
 
@@ -780,16 +780,16 @@ async function api(req, res, url) {
   if (method === 'POST' && parts[0] === 'donations' && (parts[2] === 'accept' || parts[2] === 'decline')) {
     const id = parts[1];
     const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
-    need(!!row, 'Shipment not found.', 404);
-    need(!!session && (session.role === 'admin' || session.role === 'leader'), 'Only the receiving partner can answer a pickup.', 403);
-    need(session.role === 'admin' || row.leader_id === session.ref_id, 'This pickup belongs to another partner.', 403);
+    need(!!row, 'That shipment is no longer in the system.', 404);
+    need(!!session && (session.role === 'admin' || session.role === 'leader'), 'Only the partner this was sent to can answer it.', 403);
+    need(session.role === 'admin' || row.leader_id === session.ref_id, 'This pickup was sent to a different partner.', 403);
     need(row.status === 'Pending Pickup', `This pickup is already ${row.status.toLowerCase()}.`);
     need(!(row.use_by && new Date(row.use_by).getTime() < Date.now()),
       'This offer passed its use-by time. Ask the kitchen to send a fresh one.', 409);
     const body = await readBody(req);
     if (parts[2] === 'accept') {
       const eta = str(body.eta, 80);
-      need(!!eta, 'Choose a pickup window.');
+      need(!!eta, 'Choose when the partner can collect.');
       db.prepare("UPDATE donations SET status = 'Accepted', eta = ?, accepted_at = ? WHERE id = ?")
         .run(eta, new Date().toISOString(), id);
       audit(session.role + ':' + session.ref_id, 'donation.accepted', 'donation', id);
@@ -808,7 +808,7 @@ async function api(req, res, url) {
   // ---------- أداء الشركاء + تصدير CSV ----------
   // تصدير المطابخ والجمعيات — نفس أسلوب تصدير الشحنات (UTF-8 + BOM عشان Excel العربي)
   if (method === 'GET' && (p === 'admin/export-fighters.csv' || p === 'admin/export-leaders.csv')) {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const q = (v) => {
       const t = v == null ? '' : String(v);
       return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
@@ -842,7 +842,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && p === 'admin/partners') {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const rows = db.prepare(`
       SELECT l.id, l.code, l.name, l.org, l.specialty, l.status,
         COALESCE(SUM(CASE WHEN d.status IN ('Accepted','Completed') THEN 1 ELSE 0 END), 0) AS accepted,
@@ -866,9 +866,9 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'partners' && parts[3] === 'toggle') {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const row = db.prepare('SELECT * FROM leaders WHERE code = ?').get(parts[2]);
-    need(!!row, 'Partner not found.', 404);
+    need(!!row, 'That partner account no longer exists.', 404);
     need(!row.is_admin, 'Admins are managed in Team & Access.', 400);
     const next = row.status === 'approved' ? 'suspended' : 'approved';
     db.prepare('UPDATE leaders SET status = ? WHERE id = ?').run(next, row.id);
@@ -879,7 +879,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && p === 'admin/export.csv') {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const rows = db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC`).all();
     const head = ['shipment', 'created_at', 'status', 'kitchen_code', 'kitchen', 'category', 'partner_code', 'partner',
       'stream', 'items', 'weight_kg', 'safety_declared', 'use_by', 'allergens', 'dietary', 'pickup_window', 'decline_reason', 'completed_at', 'proof'];
@@ -905,7 +905,7 @@ async function api(req, res, url) {
     const mine = session && (session.role === 'admin'
       || (session.role === 'fighter' && row.fighter_id === session.ref_id)
       || (session.role === 'leader' && row.leader_id === session.ref_id));
-    need(!!mine, 'This photo is private to the two sides of the handover.', 403);
+    need(!!mine, 'Only the kitchen and the partner can open this photo.', 403);
     const ext = path.extname(row.proof_path).toLowerCase();
     const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
     res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'private, no-store' });
@@ -914,16 +914,16 @@ async function api(req, res, url) {
 
   // ---------- الجدول الدائم ----------
   if (method === 'POST' && p === 'schedules') {
-    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code first.', 403);
     const body = await readBody(req);
     const desc = str(body.itemsDesc, 300);
-    need(desc, 'Describe what you usually have.');
+    need(desc, 'Say what you usually have. A few words is enough.');
     const weight = Number(body.weightKg);
-    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Weight must be a positive number.');
+    need(Number.isFinite(weight) && weight > 0 && weight <= 100000, 'Enter a weight above zero.');
     const hour = Number(body.atHour);
     need(Number.isInteger(hour) && hour >= 0 && hour <= 23, 'Pick an hour of the day.');
     const leader = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(str(body.leaderCode, 10));
-    need(!!leader, 'Leader not found.');
+    need(!!leader, 'That partner account no longer exists.');
     const days = ['daily', 'weekdays', 'weekends'].includes(body.days) ? body.days : 'daily';
     const id = nextId('schedules', 'SCH-', 1, 3);
     db.prepare(`INSERT INTO schedules (id, fighter_id, leader_id, stream, items_desc, weight_kg, at_hour, days, active, created_at)
@@ -934,28 +934,28 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'schedules' && parts[2] === 'toggle') {
-    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code first.', 403);
     const row = db.prepare('SELECT * FROM schedules WHERE id = ? AND fighter_id = ?').get(parts[1], session.ref_id);
-    need(!!row, 'Schedule not found.', 404);
+    need(!!row, 'That standing pickup was removed.', 404);
     db.prepare('UPDATE schedules SET active = ? WHERE id = ?').run(row.active ? 0 : 1, row.id);
     return json(res, 200, { ok: true, schedules: schedulesFor(session.ref_id) });
   }
 
   if (method === 'DELETE' && parts[0] === 'schedules' && parts[1]) {
-    need(!!session && session.role === 'fighter', 'Sign in as a kitchen first.', 403);
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code first.', 403);
     const row = db.prepare('SELECT * FROM schedules WHERE id = ? AND fighter_id = ?').get(parts[1], session.ref_id);
-    need(!!row, 'Schedule not found.', 404);
+    need(!!row, 'That standing pickup was removed.', 404);
     db.prepare('DELETE FROM schedules WHERE id = ?').run(row.id);
     return json(res, 200, { ok: true, schedules: schedulesFor(session.ref_id) });
   }
 
   // ---------- الإشعارات ----------
   if (method === 'GET' && p === 'notifications') {
-    need(!!session, 'Sign in to see notifications.', 401);
+    need(!!session, 'Sign in to see your notifications.', 401);
     return json(res, 200, notificationsFor(session));
   }
   if (method === 'POST' && p === 'notifications/read') {
-    need(!!session, 'Sign in first.', 401);
+    need(!!session, 'Sign in first, then try again.', 401);
     let where = '', args = [];
     if (session.role === 'fighter') { where = "audience = 'fighter' AND ref_id = ?"; args = [session.ref_id]; }
     else if (session.role === 'leader') { where = "audience = 'leader' AND ref_id = ?"; args = [session.ref_id]; }
@@ -966,7 +966,7 @@ async function api(req, res, url) {
 
   // ---------- تغيير كلمة سر الأدمن ----------
   if (method === 'POST' && p === 'admin/password') {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const body = await readBody(req);
     const current = typeof body.current === 'string' ? body.current : '';
     const next = typeof body.next === 'string' ? body.next : '';
@@ -984,15 +984,15 @@ async function api(req, res, url) {
 
   // ---------- إدارة الفريق: الأدمن يضيف أدمن تاني ----------
   if (method === 'POST' && p === 'admin/admins') {
-    need(!!session && session.role === 'admin', 'Master Admin access only.', 403);
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
     const body = await readBody(req);
     const name = str(body.name, 120);
     const email = str(body.email, 200).toLowerCase();
     const password = typeof body.password === 'string' ? body.password : '';
     need(name, 'Name is required.');
     need(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email), 'Enter a valid email.');
-    need(password.length >= 8, 'Password must be at least 8 characters.');
-    need(!db.prepare('SELECT 1 FROM leaders WHERE lower(email) = ?').get(email), 'That email is already used by another account.', 409);
+    need(password.length >= 8, 'Use at least 8 characters for the password.');
+    need(!db.prepare('SELECT 1 FROM leaders WHERE lower(email) = ?').get(email), 'That email already has an account. Sign in instead.', 409);
     const id = nextId('leaders', 'L-', 1, 3);
     const code = uniqueCode();
     const now = new Date().toISOString();
@@ -1005,20 +1005,20 @@ async function api(req, res, url) {
 
   // ---------- صفحة أثر المتبرع ----------
   if (method === 'GET' && p === 'impact') {
-    need(!!session && (session.role === 'fighter' || session.role === 'admin'), 'Sign in to see your impact.', 401);
+    need(!!session && (session.role === 'fighter' || session.role === 'admin'), 'Sign in to see your impact numbers.', 401);
     if (session.role === 'fighter') return json(res, 200, { impact: impactFor(session.ref_id) });
     const code = str(url.searchParams.get('code'), 10);
     const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(code);
-    need(!!f, 'Kitchen not found.', 404);
+    need(!!f, 'That kitchen is no longer registered.', 404);
     return json(res, 200, { impact: impactFor(f.id), fighter: fighterOut(f) });
   }
 
   // ---------- إيصال شهري قابل للطباعة ----------
   if (method === 'GET' && parts[0] === 'fighters' && parts[2] === 'receipt') {
     const f = db.prepare('SELECT * FROM fighters WHERE code = ?').get(parts[1]);
-    need(!!f, 'Kitchen not found.', 404);
+    need(!!f, 'That kitchen is no longer registered.', 404);
     const mine = session && (session.role === 'admin' || (session.role === 'fighter' && session.ref_id === f.id));
-    need(mine, 'This receipt is private to the kitchen.', 403);
+    need(mine, 'This receipt belongs to that kitchen only.', 403);
     const month = /^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '')
       ? url.searchParams.get('month') : new Date().toISOString().slice(0, 7);
     const rows = db.prepare(`${DONATION_SELECT} WHERE d.fighter_id = ? AND d.status = 'Completed' AND substr(d.created_at, 1, 7) = ? ORDER BY d.created_at ASC`)
@@ -1033,7 +1033,7 @@ async function api(req, res, url) {
   // ---------- رسائل الشحنة بين المطبخ والجمعية ----------
   if (parts[0] === 'donations' && parts[2] === 'messages' && (method === 'GET' || method === 'POST')) {
     const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(parts[1]);
-    need(!!row, 'Shipment not found.', 404);
+    need(!!row, 'That shipment is no longer in the system.', 404);
     need(canSeeDonation(session, row), 'This conversation is private to the two sides of the handover.', 403);
     if (method === 'GET') return json(res, 200, { messages: messagesFor(row.id, session) });
     need(!overWriteLimit('message:' + session.role + ':' + session.ref_id), 'Too many messages in the last hour.', 429);
@@ -1056,11 +1056,11 @@ async function api(req, res, url) {
 
   // ---------- سعة الشريك اليومية ----------
   if (p === 'capacity' && (method === 'GET' || method === 'POST')) {
-    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in as a partner first.', 403);
+    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in with your partner code first.', 403);
     if (method === 'GET') return json(res, 200, { capacity: capacityFor(session.ref_id) });
     const body = await readBody(req);
     const kg = Number(body.kg);
-    need(Number.isFinite(kg) && kg >= 0 && kg <= 100000, 'Capacity must be a number between 0 and 100000 kg (0 = no limit).');
+    need(Number.isFinite(kg) && kg >= 0 && kg <= 100000, 'Enter a daily capacity between 0 and 100000 kg. 0 means no limit.');
     db.prepare('UPDATE leaders SET capacity_kg_day = ?, capacity_note = ? WHERE id = ?')
       .run(kg, str(body.note, 200), session.ref_id);
     audit(session.role + ':' + session.ref_id, 'partner.capacity', 'leader', session.ref_id);
@@ -1069,16 +1069,16 @@ async function api(req, res, url) {
 
   // ---------- ورقة مشوار السواق ----------
   if (method === 'GET' && p === 'leader/run-sheet') {
-    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in as a partner first.', 403);
+    need(!!session && (session.role === 'leader' || session.role === 'admin'), 'Sign in with your partner code first.', 403);
     const leader = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
-    need(!!leader, 'Partner not found.', 404);
+    need(!!leader, 'That partner account no longer exists.', 404);
     const rows = db.prepare(`${DONATION_SELECT} WHERE d.leader_id = ? AND d.status = 'Accepted' ORDER BY COALESCE(d.use_by, d.created_at) ASC`)
       .all(leader.id);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
     return res.end(runSheetHtml(leader, rows));
   }
 
-  return json(res, 404, { error: 'Unknown API route: ' + p });
+  return json(res, 404, { error: 'That action does not exist. Reload the page and try again.' });
 }
 
 // ---------- لوحة تحليل الشبكة للأدمن ----------
@@ -1500,12 +1500,18 @@ const server = http.createServer(async (req, res) => {
       return res.end(adminAnalyticsHtml());
     }
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
-    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'Method not allowed' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'That action is not available here. Reload the page and try again.' });
     return serveStatic(req, res, url);
   } catch (err) {
     const status = err && err.status ? err.status : 500;
     if (status >= 500) console.error('[api]', req.method, url.pathname, err);
-    if (!res.headersSent) json(res, status, { error: (err && err.message) || 'Server error' });
+    if (!res.headersSent) {
+      // التفاصيل بتروح للسيرفر لوج بس؛ اللي على الشاشة بيشوف رسالة مفهومة
+      const msg = status >= 500
+        ? 'Something went wrong on our side. Try again in a moment.'
+        : ((err && err.message) || 'That did not work. Try again.');
+      json(res, status, { error: msg });
+    }
   }
 });
 
