@@ -982,6 +982,27 @@ async function api(req, res, url) {
     return res.end('\uFEFF' + csv);
   }
 
+  // ---------- تنزيل أحدث نسخة احتياطية (للأدمن فقط) ----------
+  // النسخ التلقائية على نفس القرص، فالتنزيل ده هو اللي يخلي نسخة بره السيرفر
+  if (method === 'GET' && p === 'admin/backup/download') {
+    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    let newest = null;
+    try {
+      const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort();
+      newest = files.length ? path.join(BACKUP_DIR, files[files.length - 1]) : null;
+    } catch { newest = null; }
+    need(!!newest, 'No backup yet. One is made automatically within a minute of starting.', 404);
+    const buf = fs.readFileSync(newest);
+    res.writeHead(200, {
+      'Content-Type': 'application/x-sqlite3',
+      'Content-Disposition': 'attachment; filename="' + path.basename(newest) + '"',
+      'Content-Length': buf.length,
+      'Cache-Control': 'no-store'
+    });
+    audit(session.role + ':' + session.ref_id, 'backup.downloaded', 'file', path.basename(newest));
+    return res.end(buf);
+  }
+
   // ---------- صورة إثبات التسليم ----------
   if (method === 'GET' && parts[0] === 'donations' && parts[2] === 'proof') {
     const row = db.prepare('SELECT * FROM donations WHERE id = ?').get(parts[1]);

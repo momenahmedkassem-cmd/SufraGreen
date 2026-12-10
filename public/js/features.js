@@ -487,6 +487,33 @@
     return { actor: actor, label: label, when: e.created_at, entity: e.entity_id };
   }
 
+  /* ---------- 6.6.6) النسخ الاحتياطي: تنزيل نسخة بره السيرفر ---------- */
+  function addBackupPanel() {
+    var root = document.getElementById('mainWorkspace');
+    if (!root || document.getElementById('sgBackup')) return;
+    var wrap = document.createElement('div');
+    wrap.id = 'sgBackup';
+    wrap.className = 'bg-white p-5 rounded-2xl border border-stone-200 space-y-3';
+    wrap.innerHTML = '<div><h3 class="text-sm font-extrabold text-stone-900">Backup</h3>' +
+      '<p class="text-[11px] text-stone-500">A copy is taken automatically every day on the server. Download the newest one and keep it on your phone or computer, so you are covered even if the account itself is lost.</p></div>' +
+      '<div id="sgBackupInfo" class="text-xs text-stone-500">Loading…</div>' +
+      '<a href="/api/admin/backup/download" class="inline-block px-4 py-2.5 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white text-xs font-extrabold">Download newest backup</a>';
+    root.appendChild(wrap);
+    SG.api.get('/status').then(function (d) {
+      var b = (d.admin && d.admin.backups) || { count: 0, newest: null };
+      var host = document.getElementById('sgBackupInfo');
+      if (!host) return;
+      if (!b.count) { host.textContent = 'No backup yet. The first one is made within a minute of the server starting.'; return; }
+      var when = b.newest ? new Date(b.newest) : null;
+      var age = when ? Math.round((Date.now() - when.getTime()) / 36e5) : null;
+      host.innerHTML = '<div>' + b.count + ' backup' + (b.count > 1 ? 's' : '') + ' on the server' +
+        (age != null ? ' · newest is ' + (age < 1 ? 'less than an hour' : age + ' hours') + ' old' : '') + '</div>';
+    }).catch(function (e) {
+      var host = document.getElementById('sgBackupInfo');
+      if (host) host.textContent = e.message;
+    });
+  }
+
   function addActivityPanel() {
     var root = document.getElementById('mainWorkspace');
     if (!root || document.getElementById('sgActivity')) return;
@@ -1144,7 +1171,7 @@
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();
       emptyState();
       if (mode === 'admin' && state.isMasterLoggedIn) fixAdminCode();
-      if (mode === 'admin' && state.isMasterLoggedIn) { addAdminTeam(); addPartnerPanel(); addSecurityPanel(); addActivityPanel(); addStalePanel(); addPartnerResponsePanel(); }
+      if (mode === 'admin' && state.isMasterLoggedIn) { addAdminTeam(); addPartnerPanel(); addSecurityPanel(); addBackupPanel(); addActivityPanel(); addStalePanel(); addPartnerResponsePanel(); }
       injectThreadButtons(root);
       if (mode === 'leader' && state.leaderSubView === 'requests') injectThreadButtons(root);
     }

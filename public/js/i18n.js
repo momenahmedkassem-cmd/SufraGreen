@@ -12,6 +12,10 @@
 
   var AR = {
     /* ---------- شاشات ورسائل أضيفت مع نسخة الإنتاج ---------- */
+    'Backup': 'النسخ الاحتياطي',
+    'A copy is taken automatically every day on the server. Download the newest one and keep it on your phone or computer, so you are covered even if the account itself is lost.': 'السيرفر بياخد نسخة لوحده كل يوم. نزّل أحدث نسخة واحفظها على تليفونك أو الكمبيوتر، عشان تبقى في أمان حتى لو الحساب نفسه ضاع.',
+    'Download newest backup': 'نزّل أحدث نسخة',
+    'No backup yet. The first one is made within a minute of the server starting.': 'مفيش نسخة لسه. أول نسخة بتتعمل بعد دقيقة من تشغيل السيرفر.',
     'Account security': 'أمان الحساب',
     'Change the Master Admin password and sign out every other device.': 'غيّر كلمة سر الأدمن الرئيسي واقفل أي جهاز تاني.',
     'Current password': 'كلمة السر الحالية',
@@ -430,6 +434,13 @@
       return (m[label] || label) + ' • ' + rest;
     }],
     [/^Master Admin: (.+)$/, 'أدمن رئيسي: $1'],
+    [/^(\d+) backups? on the server · newest is less than an hour old$/, '$1 نسخة على السيرفر · أحدثها عمرها أقل من ساعة'],
+    [/^(\d+) backups? on the server · newest is (\d+) hours? old$/, function (full, n, h) {
+      var hn = Number(h);
+      var age = hn === 1 ? 'ساعة' : (hn === 2 ? 'ساعتين' : (hn <= 10 ? hn + ' ساعات' : hn + ' ساعة'));
+      return n + ' نسخة على السيرفر · أحدثها عمرها ' + age;
+    }],
+    [/^(\d+) backups? on the server$/, '$1 نسخة على السيرفر'],
     [/^(\d+)h$/, '$1 ساعة'],
     [/^Shipment #(\S+) · ([\d.]+) kg · (.+)$/, function (full, id, kg, status) {
       return 'شحنة #' + id + ' · ' + kg + ' كجم · ' + (DICT[status] || status);
