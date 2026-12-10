@@ -1551,8 +1551,9 @@ const BACKUP_KEEP = Math.max(1, Number(process.env.SG_BACKUP_KEEP || 7));
 function runAutoBackup() {
   try {
     fs.mkdirSync(BACKUP_DIR, { recursive: true });
-    const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
-    const dest = path.join(BACKUP_DIR, 'sufragreen-' + stamp + '.db');
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
+    let dest = path.join(BACKUP_DIR, 'sufragreen-' + stamp + '.db');
+    for (let n = 2; fs.existsSync(dest) && n < 100; n++) dest = path.join(BACKUP_DIR, 'sufragreen-' + stamp + '-' + n + '.db');
     db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
     const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort();
     for (const f of files.slice(0, Math.max(0, files.length - BACKUP_KEEP))) {

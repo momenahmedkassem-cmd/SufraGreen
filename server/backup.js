@@ -28,6 +28,14 @@ function stamp() {
   const p = (n) => String(n).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`;
 }
+// مجلد جديد مضمون: لو اتعملت نسختين في نفس الدقيقة (أو فيه مجلد قديم بنفس الاسم)
+// VACUUM INTO بيرفض الكتابة على ملف موجود، فبناخد اسم تاني بدل ما العملية تفشل
+function uniqueDir(base) {
+  let dir = base, n = 1;
+  while (fs.existsSync(dir)) { n++; dir = base + '-' + n; }
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
 function copyDir(src, dest) {
   if (!fs.existsSync(src)) return 0;
   fs.mkdirSync(dest, { recursive: true });
@@ -56,8 +64,7 @@ function counts() {
 // ---------- backup ----------
 function doBackup() {
   const out = flag('out', BACKUP_ROOT);
-  const dir = path.join(String(out), 'sufragreen-' + stamp());
-  fs.mkdirSync(dir, { recursive: true });
+  const dir = uniqueDir(path.join(String(out), 'sufragreen-' + stamp()));
   const dbDest = path.join(dir, 'sufragreen.db');
   // VACUUM INTO بيكتب ملف قاعدة بيانات سليم ومتسق حتى والسيرفر شغال
   db.exec(`VACUUM INTO '${dbDest.replace(/'/g, "''")}'`);
@@ -89,6 +96,10 @@ function doRestore(dirArg) {
     console.error(`\n  ✗ No sufragreen.db in ${dir}\n`);
     process.exit(1);
   }
+  if (path.resolve(srcDb) === path.resolve(DB_FILE)) {
+    console.error(`\n  ✗ That is the live database itself (${DB_FILE}). Point --restore at a backup folder, not at the data folder.\n`);
+    process.exit(1);
+  }
   // نتأكد إن الملف قاعدة بيانات سليمة قبل ما نلمس الحالية
   const probe = new (require('node:sqlite').DatabaseSync)(srcDb, { readOnly: true });
   try {
@@ -101,8 +112,7 @@ function doRestore(dirArg) {
     process.exit(1);
   }
   // نسخة أمان من الحالة الحالية قبل الاسترجاع
-  const safety = path.join(BACKUP_ROOT, 'pre-restore-' + stamp());
-  fs.mkdirSync(safety, { recursive: true });
+  const safety = uniqueDir(path.join(BACKUP_ROOT, 'pre-restore-' + stamp()));
   if (fs.existsSync(DB_FILE)) db.exec(`VACUUM INTO '${path.join(safety, 'sufragreen.db').replace(/'/g, "''")}'`);
   copyDir(UPLOAD_DIR, path.join(safety, 'uploads'));
   console.log(`  Current state saved to ${safety}`);
