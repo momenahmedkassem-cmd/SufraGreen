@@ -1535,7 +1535,10 @@ process.on('uncaughtException', (e) => {
   shutdown('uncaughtException');
 });
 
-server.listen(PORT, () => {
+// بعض الاستضافات (زي alwaysdata) بتحدد عنوان الاستماع في IP أو HOST. لو مش موجودين، نفس السلوك القديم.
+const LISTEN_HOST = process.env.SG_HOST || process.env.IP || process.env.HOST || undefined;
+const _listenArgs = LISTEN_HOST ? [PORT, LISTEN_HOST] : [PORT];
+server.listen(..._listenArgs, () => {
   const line = '─'.repeat(46);
   console.log(`\n  🌿 SufraGreen — server running`);
   console.log(`  ${line}`);
