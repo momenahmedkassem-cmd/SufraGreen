@@ -348,10 +348,19 @@
     [/^Today (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'النهاردة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
-    [/^\(([A-Za-z ]+)\)$/, function (full, word) {
+    [/^\(([A-Za-z +]+)\)$/, function (full, word) {
       var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
-        'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية' };
+        'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية', 'Meals + Compost': 'وجبات + كمبوست' };
       return m[word] ? '(' + m[word] + ')' : full;
+    }],
+    // كود متخفي في شحنات المطبخ: "Your Shipments (#48•••)"
+    [/^Your Shipments \(#([\d\u2022]+)\)$/, 'شحناتك (#$1)'],
+    // تاريخ في سجل الأثر: "8 Dec • 01:38 AM • #DON-951"
+    [/^(\d{1,2}) ([A-Z][a-z]{2}) • (\d{1,2}:\d{2}) (AM|PM) • (#\S+)$/, function (full, day, mon, time, half, id) {
+      var m = { Jan: 'يناير', Feb: 'فبراير', Mar: 'مارس', Apr: 'أبريل', May: 'مايو', Jun: 'يونيو',
+        Jul: 'يوليو', Aug: 'أغسطس', Sep: 'سبتمبر', Oct: 'أكتوبر', Nov: 'نوفمبر', Dec: 'ديسمبر' };
+      if (!m[mon]) return full;
+      return day + ' ' + m[mon] + ' • ' + time + ' ' + (half === 'AM' ? 'ص' : 'م') + ' • ' + id;
     }],
     // تاريخ سجل النشاط: "Dec 11, 12:11 AM" → "11 ديسمبر، 12:11 ص"
     [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}:\d{2}) (AM|PM)$/, function (full, mon, day, time, half) {
