@@ -345,8 +345,16 @@
     [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
     [/^\(([A-Za-z ]+)\)$/, function (full, word) {
-      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست' };
+      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
+        'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية' };
       return m[word] ? '(' + m[word] + ')' : full;
+    }],
+    // تاريخ سجل النشاط: "Dec 11, 12:11 AM" → "11 ديسمبر، 12:11 ص"
+    [/^([A-Z][a-z]{2}) (\d{1,2}), (\d{1,2}:\d{2}) (AM|PM)$/, function (full, mon, day, time, half) {
+      var m = { Jan: 'يناير', Feb: 'فبراير', Mar: 'مارس', Apr: 'أبريل', May: 'مايو', Jun: 'يونيو',
+        Jul: 'يوليو', Aug: 'أغسطس', Sep: 'سبتمبر', Oct: 'أكتوبر', Nov: 'نوفمبر', Dec: 'ديسمبر' };
+      if (!m[mon]) return full;
+      return day + ' ' + m[mon] + '، ' + time + ' ' + (half === 'AM' ? 'ص' : 'م');
     }],
     [/^Signed in · #(\d+)$/, 'دخلت · #$1'],
     [/^Sign in first: enter your kitchen's 5-digit code\.$/, 'سجّل دخول الأول: اكتب كود مطبخك (٥ أرقام).'],
@@ -405,6 +413,18 @@
     [/^Organic scraps · (.+)$/, 'بواقي عضوية · $1'],
     [/^(\d+) Pending$/, '$1 معلقة'],
     [/^(\d+) min$/, '$1 دقيقة'],
+    // "⏱ 40 min" — الأيقونة قبل الرقم بتمنع القاعدة اللي فوق
+    [/^[^\d]{0,4}(\d+(?:\.\d+)?) min$/, '⏱ $1 دقيقة'],
+    [/^(\d+) waiting$/, '$1 مستني'],
+    [/^(.+?) · (Edible Meals|Organic Compost|Meals \+ Compost)$/, function (full, head, label) {
+      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
+      return head + ' · ' + (m[label] || label);
+    }],
+    [/^(Edible Meals|Organic Compost|Meals \+ Compost) • (.+)$/, function (full, label, rest) {
+      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
+      return (m[label] || label) + ' • ' + rest;
+    }],
+    [/^Master Admin: (.+)$/, 'أدمن رئيسي: $1'],
     [/^(\d+)h$/, '$1 ساعة'],
     [/^Shipment #(\S+) · ([\d.]+) kg · (.+)$/, function (full, id, kg, status) {
       return 'شحنة #' + id + ' · ' + kg + ' كجم · ' + (DICT[status] || status);
