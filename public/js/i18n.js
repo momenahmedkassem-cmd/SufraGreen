@@ -416,7 +416,12 @@
     // "⏱ 40 min" — الأيقونة قبل الرقم بتمنع القاعدة اللي فوق
     [/^[^\d]{0,4}(\d+(?:\.\d+)?) min$/, '⏱ $1 دقيقة'],
     [/^(\d+) waiting$/, '$1 مستني'],
-    [/^(.+?) · (Edible Meals|Organic Compost|Meals \+ Compost)$/, function (full, head, label) {
+    [/^(.+) • Today$/, '$1 • النهاردة'],
+    [/^(.+) • Yesterday$/, '$1 • إمبارح'],
+    [/^(.+?) • (\d{1,2}:\d{2}) (AM|PM)$/, function (full, head, time, half) {
+      return translateText(head) + ' • ' + time + ' ' + (half === 'AM' ? 'ص' : 'م');
+    }],
+    [/^(.+) · (Edible Meals|Organic Compost|Meals \+ Compost)$/, function (full, head, label) {
       var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
       return head + ' · ' + (m[label] || label);
     }],
