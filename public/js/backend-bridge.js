@@ -68,6 +68,8 @@
     state.leaders = DB.leaders;
     state.pendingLeaders = DB.pendingLeaders;
     state.donations = DB.donations;
+    // أعداد الشحنات الحقيقية من السيرفر (اللي في الرد بيبقى آخر 150 مقفولة بس)
+    if (payload.donationCounts) state.donationCounts = payload.donationCounts;
     state.metrics = DB.metrics;
     state.isMasterLoggedIn = !!payload.isMasterLoggedIn;
     // الأعداد الحقيقية (قبل أي كائن مؤقت للرسم) — بتفرق بين نظام فاضي ونظام فيه داتا

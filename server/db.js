@@ -136,6 +136,10 @@ CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
 CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
 CREATE INDEX IF NOT EXISTS idx_donations_use_by ON donations(use_by);
+CREATE INDEX IF NOT EXISTS idx_donations_fighter_created ON donations(fighter_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_leader_created  ON donations(leader_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_status_created  ON donations(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_status_use_by   ON donations(status, use_by);
 
 CREATE TABLE IF NOT EXISTS shipment_messages (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -182,6 +186,9 @@ CREATE INDEX IF NOT EXISTS idx_messages_donation ON shipment_messages(donation_i
       CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
       CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_fighter_created ON donations(fighter_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_leader_created  ON donations(leader_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_status_created  ON donations(status, created_at DESC);
     `);
   }
   const dcols = db.prepare('PRAGMA table_info(donations)').all().map((c) => c.name);
@@ -229,6 +236,10 @@ CREATE INDEX IF NOT EXISTS idx_messages_donation ON shipment_messages(donation_i
       CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
       CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
       CREATE INDEX IF NOT EXISTS idx_donations_use_by ON donations(use_by);
+CREATE INDEX IF NOT EXISTS idx_donations_fighter_created ON donations(fighter_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_leader_created  ON donations(leader_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_status_created  ON donations(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_donations_status_use_by   ON donations(status, use_by);
     `);
   }
   // سعة الشريك اليومية: قد إيه بيقدر يستقبل في اليوم (0 = مفتوح)

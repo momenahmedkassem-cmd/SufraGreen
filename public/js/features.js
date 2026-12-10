@@ -77,6 +77,13 @@
       '</div></div>';
   }
 
+  // الإجمالي الحقيقي من السيرفر — القايمة نفسها بتجيب آخر 150 شحنة مقفولة
+  function sgDonationTotal() {
+    var c = state.donationCounts;
+    if (c && typeof c.total === 'number') return c.total;
+    return (state.donations || []).length;
+  }
+
   function leaderTabs(l, active) {
     var pending = (state.donations || []).filter(function (d) { return d.status === 'Pending Pickup'; }).length;
     var t = function (id, label, on) {
@@ -89,7 +96,7 @@
       '<span class="font-extrabold text-sm text-stone-900">' + esc(l.name) + '</span>' +
       '<span class="text-xs text-stone-500">(' + esc(l.specialtyLabel || '') + ')</span></div>' +
       '<div class="flex items-center gap-2">' +
-      t('inbox', 'Leader Inbox (' + (state.donations || []).length + ')', active === 'inbox') +
+      t('inbox', 'Leader Inbox (' + sgDonationTotal() + ')', active === 'inbox') +
       t('requests', 'Pickup Requests' + (pending ? ' (' + pending + ')' : ''), active === 'requests') +
       t('apply', 'Apply as New Leader', active === 'apply') +
       '</div></div>';

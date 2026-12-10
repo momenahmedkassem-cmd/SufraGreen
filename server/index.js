@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode } = require('./db');
 const { seed, seedIfEmpty, ensureMasterAdmin, displayDate, hashPassword, syncAdminPassword, MASTER_EMAIL, MASTER_CODE, PLACEHOLDER_PASS } = require('./seed');
 
@@ -297,14 +298,52 @@ function metrics() {
   };
 }
 
+// الشحنات المفتوحة دايمًا بتيجي كاملة. المقفولة (تم/مرفوض/انتهى) بنجيب آخر 150 بس،
+// عشان بعد سنة استخدام الصفحة تفضل تفتح بسرعة على الموبايل. الأعداد الحقيقية بتيجي في donationCounts.
+const HISTORY_LIMIT = 150;
+const ACTIVE_STATUSES = "('Pending Pickup','Accepted')";
+
+function boundedDonations(column, refId) {
+  const active = db.prepare(`${DONATION_SELECT} WHERE d.${column} = ? AND d.status IN ${ACTIVE_STATUSES} ORDER BY d.created_at DESC`).all(refId);
+  const closed = db.prepare(`${DONATION_SELECT} WHERE d.${column} = ? AND d.status NOT IN ${ACTIVE_STATUSES} ORDER BY d.created_at DESC LIMIT ${HISTORY_LIMIT}`).all(refId);
+  return active.concat(closed).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(donationOut);
+}
+
 function visibleDonations(session) {
   if (!session) return [];
   if (session.role === 'admin') return db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC LIMIT 200`).all().map(donationOut);
-  if (session.role === 'fighter') return db.prepare(`${DONATION_SELECT} WHERE d.fighter_id = ? ORDER BY d.created_at DESC`).all(session.ref_id).map(donationOut);
+  if (session.role === 'fighter') return boundedDonations('fighter_id', session.ref_id);
   const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
   if (!me) return [];
   if (me.is_master) return db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC LIMIT 200`).all().map(donationOut);
-  return db.prepare(`${DONATION_SELECT} WHERE d.leader_id = ? ORDER BY d.created_at DESC`).all(session.ref_id).map(donationOut);
+  return boundedDonations('leader_id', session.ref_id);
+}
+
+// أعداد الشحنات الحقيقية (مش عدد اللي اتبعت في الرد) — الواجهة بتعرضها في العناوين
+function donationCounts(session) {
+  const empty = { total: 0, pending: 0, accepted: 0, completed: 0, declined: 0, expired: 0 };
+  if (!session) return empty;
+  let where = '', arg = null;
+  if (session.role === 'admin') where = '1 = 1';
+  else if (session.role === 'fighter') { where = 'fighter_id = ?'; arg = session.ref_id; }
+  else {
+    const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
+    if (!me) return empty;
+    if (me.is_master) where = '1 = 1';
+    else { where = 'leader_id = ?'; arg = session.ref_id; }
+  }
+  const rows = arg ? db.prepare(`SELECT status, COUNT(*) c FROM donations WHERE ${where} GROUP BY status`).all(arg)
+                   : db.prepare('SELECT status, COUNT(*) c FROM donations GROUP BY status').all();
+  const out = Object.assign({}, empty);
+  for (const r of rows) {
+    out.total += r.c;
+    if (r.status === 'Pending Pickup') out.pending = r.c;
+    else if (r.status === 'Accepted') out.accepted = r.c;
+    else if (r.status === 'Completed') out.completed = r.c;
+    else if (r.status === 'Declined') out.declined = r.c;
+    else if (r.status === 'Expired') out.expired = r.c;
+  }
+  return out;
 }
 
 // الجدول الدائم: كل يوم الساعة المحددة يتعمل شحنة تلقائيًا للمطبخ
@@ -438,28 +477,31 @@ function messagesFor(donationId, session) {
 }
 
 function impactFor(fighterId) {
-  const rows = db.prepare('SELECT * FROM donations WHERE fighter_id = ? ORDER BY created_at DESC').all(fighterId);
-  const done = rows.filter((r) => r.status === 'Completed');
-  const freshKg = done.filter((r) => r.stream === 'fresh').reduce((a, r) => a + r.weight_kg, 0);
-  const compostKg = done.filter((r) => r.stream === 'spoiled').reduce((a, r) => a + r.weight_kg, 0);
-  const byMonth = new Map();
-  for (const r of done) {
-    const m = String(r.created_at).slice(0, 7);
-    byMonth.set(m, (byMonth.get(m) || 0) + r.weight_kg);
-  }
-  const monthly = [...byMonth.entries()].sort().slice(-6).map(([month, kg]) => ({ month, kg: Math.round(kg) }));
+  // كله بيتحسب في قاعدة البيانات — مش بنجيب كل شحنات المطبخ في الذاكرة
+  const agg = db.prepare(`SELECT
+      COALESCE(SUM(CASE WHEN stream = 'fresh'   THEN weight_kg END), 0) AS fresh,
+      COALESCE(SUM(CASE WHEN stream = 'spoiled' THEN weight_kg END), 0) AS compost,
+      COUNT(*) AS done
+    FROM donations WHERE fighter_id = ? AND status = 'Completed'`).get(fighterId);
+  const freshKg = agg.fresh;
+  const compostKg = agg.compost;
+  const counts = donationCounts({ role: 'fighter', ref_id: fighterId });
+  const monthly = db.prepare(`SELECT substr(created_at, 1, 7) AS month, SUM(weight_kg) AS kg
+      FROM donations WHERE fighter_id = ? AND status = 'Completed'
+      GROUP BY 1 ORDER BY 1 DESC LIMIT 6`).all(fighterId).reverse();
+  const recentRows = db.prepare(`${DONATION_SELECT} WHERE d.fighter_id = ? AND d.status = 'Completed' ORDER BY d.created_at DESC LIMIT 6`).all(fighterId);
   return {
     kgRescued: Math.round(freshKg + compostKg),
     freshKg: Math.round(freshKg),
     compostKg: Math.round(compostKg),
     mealsSaved: Math.round(freshKg * 2.5),
     co2Prevented: Math.round((freshKg + compostKg) * 2.4),
-    completed: done.length,
-    pending: rows.filter((r) => r.status === 'Pending Pickup').length,
-    accepted: rows.filter((r) => r.status === 'Accepted').length,
-    declined: rows.filter((r) => r.status === 'Declined').length,
+    completed: agg.done,
+    pending: counts.pending,
+    accepted: counts.accepted,
+    declined: counts.declined,
     monthly,
-    recent: done.slice(0, 6).map((r) => ({
+    recent: recentRows.map((r) => ({
       id: r.id, itemsDesc: r.items_desc, weightKg: r.weight_kg, stream: r.stream, createdAt: displayDate(r.created_at),
       proof: r.proof_path ? '/api/donations/' + r.id + '/proof' : null
     }))
@@ -503,6 +545,7 @@ function bootstrapPayload(session) {
     leaders,
     pendingLeaders: session && (session.role === 'admin') ? pending : pending.filter(() => false),
     donations: visibleDonations(session),
+    donationCounts: donationCounts(session),
     notifications: session ? notificationsFor(session) : { items: [], unread: 0 },
     metrics: metrics(),
     impact,
@@ -514,9 +557,21 @@ function bootstrapPayload(session) {
 }
 
 // ---------- helpers ----------
+function acceptsGzip(res) {
+  const req = res.req;
+  const ae = (req && req.headers && req.headers['accept-encoding']) || '';
+  return /\bgzip\b/.test(ae);
+}
+// الردود الكبيرة (زي /api/bootstrap) بتتضغط: 600 كيلو بتبقى حوالي 60 كيلو على الموبايل
 function json(res, code, body) {
-  const buf = Buffer.from(JSON.stringify(body));
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': buf.length, 'Cache-Control': 'no-store' });
+  let buf = Buffer.from(JSON.stringify(body));
+  const head = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Vary': 'Accept-Encoding' };
+  if (buf.length > 1024 && acceptsGzip(res)) {
+    buf = zlib.gzipSync(buf, { level: 6 });
+    head['Content-Encoding'] = 'gzip';
+  }
+  head['Content-Length'] = buf.length;
+  res.writeHead(code, head);
   res.end(buf);
 }
 function readBody(req, maxBytes = 128 * 1024) {
@@ -1415,6 +1470,30 @@ function escapeHtml(v) {
 }
 
 // ---------- static ----------
+// ملفات الواجهة النصية بتتضغط مرة واحدة وتتخزن في الذاكرة (index.html/التيلويند/الأيقونات)
+const GZIP_TYPES = new Set(['.html', '.js', '.css', '.svg', '.json', '.webmanifest', '.map']);
+const gzipCache = new Map();
+
+function sendFile(req, res, file, buf, ext, cacheControl) {
+  const head = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': cacheControl, 'Vary': 'Accept-Encoding' };
+  const ae = (req.headers && req.headers['accept-encoding']) || '';
+  if (GZIP_TYPES.has(ext) && buf.length > 1024 && /\bgzip\b/.test(ae)) {
+    let hit = gzipCache.get(file);
+    if (!hit || hit.size !== buf.length) {
+      hit = { size: buf.length, buf: zlib.gzipSync(buf, { level: 6 }) };
+      gzipCache.set(file, hit);
+      if (gzipCache.size > 80) gzipCache.delete(gzipCache.keys().next().value);
+    }
+    head['Content-Encoding'] = 'gzip';
+    head['Content-Length'] = hit.buf.length;
+    res.writeHead(200, head);
+    return res.end(req.method === 'HEAD' ? undefined : hit.buf);
+  }
+  head['Content-Length'] = buf.length;
+  res.writeHead(200, head);
+  res.end(req.method === 'HEAD' ? undefined : buf);
+}
+
 function serveStatic(req, res, url) {
   let rel = decodeURIComponent(url.pathname);
   if (rel === '/' || rel === '') rel = '/index.html';
@@ -1423,19 +1502,14 @@ function serveStatic(req, res, url) {
   fs.readFile(file, (err, buf) => {
     if (err) {
       // أي مسار غير موجود يرجّع الواجهة (SPA)
-      return fs.readFile(path.join(PUBLIC_DIR, 'index.html'), (e2, html) => {
+      const indexFile = path.join(PUBLIC_DIR, 'index.html');
+      return fs.readFile(indexFile, (e2, html) => {
         if (e2) return json(res, 404, { error: 'Not found' });
-        res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
-        res.end(html);
+        return sendFile(req, res, indexFile, html, '.html', 'no-store');
       });
     }
     const ext = path.extname(file).toLowerCase();
-    res.writeHead(200, {
-      'Content-Type': MIME[ext] || 'application/octet-stream',
-      'Content-Length': buf.length,
-      'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=3600'
-    });
-    res.end(buf);
+    sendFile(req, res, file, buf, ext, ext === '.html' ? 'no-store' : 'public, max-age=3600');
   });
 }
 
