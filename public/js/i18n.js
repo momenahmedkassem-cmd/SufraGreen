@@ -584,7 +584,10 @@
       '@media (max-width:767px){.grid.md\\:grid-cols-2,.grid.md\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
       '@media (max-width:639px){.grid.sm\\:grid-cols-2,.grid.sm\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
       '#mainWorkspace input.flex-1{min-width:0}',
-      'html[dir="rtl"] #handoverModal{left:auto;right:0;width:100vw}'
+      'html[dir="rtl"] #handoverModal{left:auto;right:0;width:100vw}',
+      // ٣) زينة الطعام الطايرة في الهيدر بتطلع جزء بره الشاشة على الموبايل الصغير،
+      //    فالصفحة كانت تتحرك ٢ بكسل يمين وشمال. بنقص الزيادة من غير ما نخفي الزينة.
+      'html,body{overflow-x:clip}'
     ].join('\n');
     document.head.appendChild(s);
   }
