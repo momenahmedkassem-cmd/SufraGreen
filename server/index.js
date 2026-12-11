@@ -38,6 +38,20 @@ const MIME = {
 };
 
 const LABELS = { charity: 'Edible Meals', compost: 'Organic Compost', both: 'Meals + Compost' };
+// نوع المستلم: جمعية خيرية بتاخد الفايض الطازج، وجامع بياخد البواقي للكمبوست.
+const PARTNER_KINDS = ['charity', 'collector'];
+const PARTNER_KIND_LABELS = { charity: 'Charity', collector: 'Collector' };
+// نوع المتبرع: مطبخ أو مخبز أو فندق — دور واحد بأنواع.
+const FIGHTER_KINDS = ['kitchen', 'bakery', 'hotel'];
+const FIGHTER_KIND_LABELS = { kitchen: 'Kitchen', bakery: 'Bakery', hotel: 'Hotel' };
+function partnerKind(row) {
+  if (row && PARTNER_KINDS.includes(row.kind)) return row.kind;
+  return row && row.specialty === 'compost' ? 'collector' : 'charity';
+}
+function fighterKind(row) {
+  if (row && FIGHTER_KINDS.includes(row.kind)) return row.kind;
+  return row && ['bakery', 'hotel'].includes(row.category) ? row.category : 'kitchen';
+}
 
 // وسوم السلامة الغذائية اللي المطبخ بيعلّمها على الشحنة
 const ALLERGENS = ['nuts', 'dairy', 'gluten', 'eggs', 'fish', 'soy', 'sesame'];
@@ -240,23 +254,29 @@ function sweepSessions() {
 
 // ---------- data shapers (أسماء الحقول زي ما التصميم بيستخدمها بالظبط) ----------
 function fighterOut(f) {
+  const kind = fighterKind(f);
   return {
     id: f.id, code: f.code, category: f.category, name: f.name,
+    kind, kindLabel: FIGHTER_KIND_LABELS[kind],
     neighborhood: f.neighborhood, address: f.address, mapUrl: f.map_url,
     totalDonatedKg: Math.round(f.total_kg)
   };
 }
 function leaderOut(l, { withCode = true } = {}) {
+  const kind = partnerKind(l);
   return {
     id: l.id, code: withCode ? l.code : null, name: l.name, org: l.org,
+    kind, kindLabel: PARTNER_KIND_LABELS[kind],
     specialty: l.specialty, specialtyLabel: LABELS[l.specialty],
     neighborhood: l.neighborhood, isMaster: !!l.is_master, status: l.status
   };
 }
 function requestOut(r) {
+  const kind = partnerKind(r);
   return {
-    id: r.id, name: r.name, org: r.org, specialty: r.specialty,
-    specialtyLabel: LABELS[r.specialty], neighborhood: r.neighborhood, phone: r.phone
+    id: r.id, name: r.name, org: r.org, kind, kindLabel: PARTNER_KIND_LABELS[kind],
+    specialty: r.specialty, specialtyLabel: LABELS[r.specialty],
+    neighborhood: r.neighborhood, phone: r.phone
   };
 }
 function donationOut(d) {
@@ -700,12 +720,13 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const name = str(body.name, 120);
     need(name, 'Add the kitchen name.');
-    const category = ['restaurant', 'home', 'hotel'].includes(body.category) ? body.category : 'restaurant';
+    const kind = FIGHTER_KINDS.includes(body.kind) ? body.kind : 'kitchen';
+    const category = kind;
     const id = nextId('fighters', 'F-', 101);
     const code = uniqueCode();
-    db.prepare(`INSERT INTO fighters (id, code, category, name, neighborhood, address, map_url, total_kg, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`)
-      .run(id, code, category, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString());
+    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
+      .run(id, code, category, kind, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString());
     setSession(req, res, 'fighter', id);
     audit('fighter:' + id, 'fighter.created', 'fighter', id);
     notify('admin', null, 'fighter.new', 'New kitchen registered · ' + name,
@@ -718,14 +739,16 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const name = str(body.name, 120), org = str(body.org, 120);
     need(name && org, 'Add your name and your organization.');
-    const specialty = ['charity', 'compost', 'both'].includes(body.specialty) ? body.specialty : 'charity';
+    const kind = PARTNER_KINDS.includes(body.kind) ? body.kind : 'charity';
+    const specialty = kind === 'collector' ? 'compost' : 'charity';
     const id = nextId('leader_requests', 'REQ-', 501);
+    // النوع بيتحفظ في specialty (charity/compost) والقراءة بتحوّله لنوع (charity/collector)
     db.prepare(`INSERT INTO leader_requests (id, name, org, specialty, neighborhood, phone, status, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`)
       .run(id, name, org, specialty, str(body.neighborhood, 80), str(body.phone, 30) || '01000000000', new Date().toISOString());
     audit('public', 'leader.requested', 'leader_request', id);
     notify('admin', null, 'partner.requested', 'New partner application · ' + name,
-      org + ' · ' + specialty + (str(body.neighborhood, 80) ? ' · ' + str(body.neighborhood, 80) : '') + ' — approve it to issue their code.', null);
+      org + ' · ' + PARTNER_KIND_LABELS[kind] + (str(body.neighborhood, 80) ? ' · ' + str(body.neighborhood, 80) : '') + ' — approve it to issue their code.', null);
     return json(res, 201, { ok: true, request: requestOut(db.prepare('SELECT * FROM leader_requests WHERE id = ?').get(id)) });
   }
 
@@ -823,9 +846,10 @@ async function api(req, res, url) {
     const id = nextId('leaders', 'L-', 1, 3);
     const code = uniqueCode();
     const now = new Date().toISOString();
-    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, neighborhood, phone, is_master, status, approved_at, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'approved', ?, ?)`)
-      .run(id, code, reqRow.name, reqRow.org, reqRow.specialty, reqRow.neighborhood, reqRow.phone, now, now);
+    const reqKind = partnerKind(reqRow);
+    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, kind, neighborhood, phone, is_master, status, approved_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'approved', ?, ?)`)
+      .run(id, code, reqRow.name, reqRow.org, reqRow.specialty, reqKind, reqRow.neighborhood, reqRow.phone, now, now);
     db.prepare("UPDATE leader_requests SET status = 'approved' WHERE id = ?").run(reqRow.id);
     audit('admin:' + session.ref_id, 'leader.approved', 'leader', id);
     return json(res, 200, { ok: true, leader: leaderOut(db.prepare('SELECT * FROM leaders WHERE id = ?').get(id)), ...bootstrapPayload(session) });
@@ -919,15 +943,15 @@ async function api(req, res, url) {
         FROM fighters f ORDER BY f.created_at ASC`).all()
         .map((r) => [r.code, r.name, r.category, r.neighborhood, r.address, Math.round(r.total_kg), r.shipments, r.created_at]);
     } else {
-      header = ['code', 'name', 'org', 'specialty', 'neighborhood', 'phone', 'status', 'capacity_kg_day', 'accepted', 'declined', 'completed', 'kg_collected'];
+      header = ['code', 'name', 'org', 'kind', 'neighborhood', 'phone', 'status', 'capacity_kg_day', 'accepted', 'declined', 'completed', 'kg_collected'];
       lines = db.prepare(`
-        SELECT l.code, l.name, l.org, l.specialty, l.neighborhood, l.phone, l.status, l.capacity_kg_day,
+        SELECT l.code, l.name, l.org, l.kind, l.specialty, l.neighborhood, l.phone, l.status, l.capacity_kg_day,
           (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status IN ('Accepted','Completed')) AS accepted,
           (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Declined') AS declined,
           (SELECT COUNT(*) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Completed') AS completed,
           (SELECT COALESCE(SUM(weight_kg),0) FROM donations d WHERE d.leader_id = l.id AND d.status = 'Completed') AS kg
         FROM leaders l WHERE l.is_admin = 0 ORDER BY l.created_at ASC`).all()
-        .map((r) => [r.code, r.name, r.org, r.specialty, r.neighborhood, r.phone, r.status, r.capacity_kg_day, r.accepted, r.declined, r.completed, Math.round(r.kg)]);
+        .map((r) => [r.code, r.name, r.org, partnerKind(r), r.neighborhood, r.phone, r.status, r.capacity_kg_day, r.accepted, r.declined, r.completed, Math.round(r.kg)]);
     }
     const csv = '\uFEFF' + [header.join(','), ...lines.map((row) => row.map(q).join(','))].join('\r\n');
     res.writeHead(200, {
@@ -941,7 +965,7 @@ async function api(req, res, url) {
   if (method === 'GET' && p === 'admin/partners') {
     need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     const rows = db.prepare(`
-      SELECT l.id, l.code, l.name, l.org, l.specialty, l.status,
+      SELECT l.id, l.code, l.name, l.org, l.kind, l.specialty, l.status,
         COALESCE(SUM(CASE WHEN d.status IN ('Accepted','Completed') THEN 1 ELSE 0 END), 0) AS accepted,
         COALESCE(SUM(CASE WHEN d.status = 'Declined' THEN 1 ELSE 0 END), 0) AS declined,
         COALESCE(SUM(CASE WHEN d.status = 'Completed' THEN 1 ELSE 0 END), 0) AS completed,
@@ -952,7 +976,7 @@ async function api(req, res, url) {
       GROUP BY l.id ORDER BY kg DESC`).all();
     return json(res, 200, {
       partners: rows.map((r) => ({
-        code: r.code, name: r.name, org: r.org, status: r.status, specialtyLabel: LABELS[r.specialty],
+        code: r.code, name: r.name, org: r.org, status: r.status, kind: partnerKind(r), kindLabel: PARTNER_KIND_LABELS[partnerKind(r)],
         accepted: r.accepted, declined: r.declined, completed: r.completed,
         kg: Math.round(r.kg), avgResponseMin: Math.round(r.avg_min),
         answerRate: r.accepted + r.declined ? Math.round((r.accepted / (r.accepted + r.declined)) * 100) : null,
@@ -1128,8 +1152,8 @@ async function api(req, res, url) {
     const id = nextId('leaders', 'L-', 1, 3);
     const code = uniqueCode();
     const now = new Date().toISOString();
-    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, neighborhood, phone, is_master, is_admin, status, email, password_hash, approved_at, created_at)
-                VALUES (?, ?, ?, 'SufraGreen HQ', 'both', 'New Cairo', '', 0, 1, 'approved', ?, ?, ?, ?)`)
+    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, kind, neighborhood, phone, is_master, is_admin, status, email, password_hash, approved_at, created_at)
+                VALUES (?, ?, ?, 'SufraGreen HQ', 'charity', 'charity', 'New Cairo', '', 0, 1, 'approved', ?, ?, ?, ?)`)
       .run(id, code, name, email, require('./seed').hashPassword(password), now, now);
     audit('admin:' + session.ref_id, 'admin.created', 'leader', id);
     return json(res, 201, { ok: true, ...bootstrapPayload(session) });

@@ -94,7 +94,7 @@
       '<div class="flex items-center gap-2.5">' +
       '<span class="px-2.5 py-1 rounded-lg bg-[#064e3b] text-white font-mono text-xs font-black">#' + esc(l.code) + '</span>' +
       '<span class="font-extrabold text-sm text-stone-900">' + esc(l.name) + '</span>' +
-      '<span class="text-xs text-stone-500">(' + esc(l.specialtyLabel || '') + ')</span></div>' +
+      '<span class="text-xs text-stone-500">(' + esc(l.kindLabel || l.specialtyLabel || '') + ')</span></div>' +
       '<div class="flex items-center gap-2">' +
       t('inbox', 'Leader Inbox (' + sgDonationTotal() + ')', active === 'inbox') +
       t('requests', 'Pickup Requests' + (pending ? ' (' + pending + ')' : ''), active === 'requests') +
@@ -291,7 +291,7 @@
       var rows = (d.partners || []).map(function (p) {
         return '<div class="flex flex-wrap items-center justify-between gap-2 py-2 border-b border-stone-100 last:border-0">' +
           '<div class="min-w-0"><div class="text-xs font-bold text-stone-900">' + esc(p.name) + ' <span class="font-mono text-[10px] text-stone-500">#' + esc(p.code) + '</span></div>' +
-          '<div class="text-[11px] text-stone-500">' + esc(p.org || '') + ' · ' + esc(p.specialtyLabel || '') + '</div></div>' +
+          '<div class="text-[11px] text-stone-500">' + esc(p.org || '') + ' · ' + esc(p.kindLabel || p.specialtyLabel || '') + '</div></div>' +
           '<div class="flex flex-wrap items-center justify-end gap-2 text-[11px]">' +
             '<span title="Answered within">⏱ ' + (p.avgResponseMin ? p.avgResponseMin + ' min' : '—') + '</span>' +
             '<span title="Answer rate">' + (p.answerRate === null ? '—' : p.answerRate + '% answered') + '</span>' +
@@ -367,7 +367,7 @@
         qButtons.forEach(function (btn, i) {
           var l = realLeaderCodes[i];
           if (!l) { btn.remove(); return; }
-          var nm = (typeof window.SG_T === 'function') ? window.SG_T(l.specialty === 'compost' ? 'Compost' : 'Charity') : (l.specialty === 'compost' ? 'Compost' : 'Charity');
+          var nm = (typeof window.SG_T === 'function') ? window.SG_T(l.kind === 'collector' ? 'Collector' : 'Charity') : (l.kind === 'collector' ? 'Collector' : 'Charity');
           btn.textContent = l.code + ' (' + nm + ')';
           btn.setAttribute('onclick', "fillDemoLeader('" + l.code + "')");
         });
@@ -1029,12 +1029,48 @@
   };
 
   /* ---------- 12) ربط الرسم ---------- */
+  // الأدوار على الشاشة: مطبخ بأنواعه (مطبخ/مخبز/فندق) والمستلم بأنواعه (جمعية/جامع).
+  // صاحب المنصة بيدخل من الكارت التالت. التصميم الأصلي فيه أسماء تانية، فبنكتب
+  // الأسماء هنا من غير ما نلمس index.html.
+  function roleCards() {
+    var ar = (typeof SG_LANG === 'function') && SG_LANG() === 'ar';
+    function setCard(id, title, sub) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      var t = card.querySelector('.text-lg');
+      var pEl = card.querySelector('p');
+      if (t && title) t.textContent = title;
+      if (pEl && sub) pEl.textContent = sub;
+    }
+    setCard('cardModeFighter', ar ? 'أنا مطبخ' : "I'm a Fighter",
+      ar ? 'مطبخ · مخبز · فندق — افتح الوارد وابعت الفايض'
+         : 'Kitchen · Bakery · Hotel — open the inbox and send the surplus');
+    setCard('cardModeLeader', ar ? 'أنا أدمن' : "I'm an Admin",
+      ar ? 'جمعية خيرية أو جامع — افتح الوارد، شوف المكان، واستلم'
+         : 'Charity or collector — open the inbox, see the location, and collect');
+    setCard('cardModeAdmin', ar ? 'دخول' : 'Sign in',
+      ar ? 'صاحب المنصة — اعتماد الجمعيات وإصدار الأكواد'
+         : 'Platform owner — approve partners and issue codes');
+    // نوع المستلم في فورم التقديم: جمعية (طازج) أو جامع (بواقي)
+    var sel = document.querySelector('select[onchange*="appSpec"]');
+    if (sel) {
+      for (var i = 0; i < sel.options.length; i++) {
+        var v = sel.options[i].value;
+        if (v === 'charity') sel.options[i].textContent = ar ? 'جمعية خيرية (فايض طازج)' : 'Charity (fresh surplus)';
+        else if (v === 'compost') sel.options[i].textContent = ar ? 'جامع (بواقي للكمبوست)' : 'Collector (scraps for compost)';
+        else if (v === 'both') sel.options[i].textContent = ar ? 'الاتنين' : 'Both';
+      }
+    }
+  }
+  window.SG_ROLE_CARDS = roleCards;
+
   var _renderApp = window.renderApp;
   window.renderApp = function () {
     var out = _renderApp.apply(this, arguments);
     fixWording(document.body);
     bell();
     extraTabs();
+    roleCards();
     return out;
   };
 
@@ -1266,5 +1302,7 @@
     window.open('/api/fighters/' + encodeURIComponent(f.code) + '/receipt?month=' + encodeURIComponent(month), '_blank');
   };
 
+  roleCards();
+  setTimeout(roleCards, 600);
   if (typeof refreshIcons === 'function') setTimeout(refreshIcons, 100);
 })();

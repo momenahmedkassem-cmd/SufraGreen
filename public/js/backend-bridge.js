@@ -87,7 +87,7 @@
   // التصميم الأصلي بيفترض إن فيه مطبخ وجمعية على الأقل. النظام الفاضي لازم يشتغل
   // من غير ما يقع، فبنحط كائن مؤقت وقت الرسم بس (مش بيتخزن ولا بيتبعت للسيرفر).
   var PLACEHOLDER_FIGHTER = { code: '00000', name: 'No kitchen yet', category: 'restaurant', neighborhood: '', address: '', mapUrl: '', totalDonatedKg: 0, isPlaceholder: true };
-  var PLACEHOLDER_LEADER = { code: '00000', name: 'No partner yet', org: '', specialty: 'charity', specialtyLabel: 'Charity', neighborhood: '', isMaster: false, status: 'approved', isPlaceholder: true };
+  var PLACEHOLDER_LEADER = { code: '00000', name: 'No partner yet', org: '', kind: 'charity', kindLabel: 'Charity', specialty: 'charity', specialtyLabel: 'Charity', neighborhood: '', isMaster: false, status: 'approved', isPlaceholder: true };
 
   function withPlaceholders(fn) {
     var addedF = false, addedL = false;
@@ -248,6 +248,7 @@
     api.post('/leader-requests', {
       name: state.appName.trim(),
       org: state.appOrg.trim(),
+      kind: state.appSpec === 'compost' ? 'collector' : 'charity',
       specialty: state.appSpec,
       neighborhood: state.appArea,
       phone: state.appPhone.trim() || '01000000000'
@@ -322,8 +323,8 @@
       state.verifiedLeader = payload.leader;
       state.leaderCapacity = payload.capacity || null;
       state.lookupError = '';
-      if (payload.leader.specialty === 'charity') state.donationStream = 'fresh';
-      if (payload.leader.specialty === 'compost') state.donationStream = 'spoiled';
+      if (payload.leader.kind === 'charity') state.donationStream = 'fresh';
+      if (payload.leader.kind === 'collector') state.donationStream = 'spoiled';
       renderWorkspace();
       showToast('Leader verified: ' + payload.leader.name);
     }).catch(function () {

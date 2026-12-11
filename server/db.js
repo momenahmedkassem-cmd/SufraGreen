@@ -200,6 +200,18 @@ CREATE INDEX IF NOT EXISTS idx_messages_donation ON shipment_messages(donation_i
     db.exec("ALTER TABLE leaders ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;");
     db.exec("UPDATE leaders SET is_admin = 1 WHERE is_master = 1;");
   }
+  // الأدوار بقت أنواع: المستلم يا جمعية خيرية يا جامع، والمطبخ يا مطبخ يا مخبز يا فندق.
+  // عمود kind جديد، والقديم (specialty/category) بيفضل زي ما هو عشان مفيش حاجة تتكسر.
+  const lcolsKind = db.prepare('PRAGMA table_info(leaders)').all().map((c) => c.name);
+  if (!lcolsKind.includes('kind')) {
+    db.exec('ALTER TABLE leaders ADD COLUMN kind TEXT;');
+    db.exec("UPDATE leaders SET kind = CASE WHEN specialty = 'compost' THEN 'collector' ELSE 'charity' END WHERE kind IS NULL OR kind = '';");
+  }
+  const fcolsKind = db.prepare('PRAGMA table_info(fighters)').all().map((c) => c.name);
+  if (!fcolsKind.includes('kind')) {
+    db.exec('ALTER TABLE fighters ADD COLUMN kind TEXT;');
+    db.exec("UPDATE fighters SET kind = CASE WHEN category IN ('bakery','hotel') THEN category ELSE 'kitchen' END WHERE kind IS NULL OR kind = '';");
+  }
   // صلاحية الأكل: وقت "يُستهلك قبل" + مسببات الحساسية + التصنيف الغذائي + حالة منتهي
   const dcols3 = db.prepare('PRAGMA table_info(donations)').all().map((c) => c.name);
   if (!dcols3.includes('use_by')) {

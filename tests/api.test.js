@@ -285,6 +285,37 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(r.status, 403, 'status');
   });
 
+  await s.check('a fighter registers with a kind, and the kind comes back', async () => {
+    const c = client(base);
+    const made = await c.post('/api/fighters', { name: 'Balcony Bakery', kind: 'bakery', neighborhood: 'Maadi' });
+    eq(made.status, 201, 'register');
+    eq(made.json.fighter.kind, 'bakery', 'kind');
+    eq(made.json.fighter.kindLabel, 'Bakery', 'kind label');
+    const dflt = await client(base).post('/api/fighters', { name: 'No Kind Kitchen', kind: 'not-a-kind' });
+    eq(dflt.status, 201, 'register with a bad kind');
+    eq(dflt.json.fighter.kind, 'kitchen', 'falls back to kitchen');
+  });
+
+  await s.check('a partner applies as charity or collector, and the kind survives approval', async () => {
+    const applied = await client(base).post('/api/leader-requests', {
+      name: 'Hand Collector', org: 'Solo', kind: 'collector', neighborhood: 'Dokki', phone: '01000000000'
+    });
+    eq(applied.status, 201, 'application');
+    eq(applied.json.request.kind, 'collector', 'kind on the request');
+    const approved = await admin.post('/api/admin/requests/' + applied.json.request.id + '/approve', {});
+    eq(approved.status, 200, 'approve');
+    eq(approved.json.leader.kind, 'collector', 'kind on the new partner');
+    eq(approved.json.leader.kindLabel, 'Collector', 'label');
+  });
+
+  await s.check('the partners export carries the kind, not the old specialty', async () => {
+    const r = await admin.get('/api/admin/export-leaders.csv');
+    eq(r.status, 200, 'export');
+    const header = r.text.replace(/^\uFEFF/, '').split('\r\n')[0];
+    includes(header, 'kind', 'header');
+    notIncludes(header, 'specialty', 'header');
+  });
+
   await s.check('the owner has the destructive powers and an ordinary admin does not', async () => {
     const ownerToggle = await admin.post('/api/admin/partners/99999/toggle', {});
     eq(ownerToggle.status, 404, 'owner reaches the partner toggle');
