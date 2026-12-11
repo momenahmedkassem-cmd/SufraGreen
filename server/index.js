@@ -674,7 +674,9 @@ function creditPoints(donation) {
 function rewardsOut(opts) {
   const all = opts && opts.all;
   const rows = db.prepare(`SELECT * FROM rewards ${all ? '' : 'WHERE active = 1'} ORDER BY is_demo DESC, cost ASC, id ASC`).all();
-  return rows.map((r) => ({ id: r.id, brand: r.brand, item: r.item, cost: r.cost, isDemo: !!r.is_demo, active: !!r.active }));
+  // العلامة «مثال» بتتقال في سطر لوحدها، فمش محتاجينها جوّه اسم الشريك
+  return rows.map((r) => ({ id: r.id, brand: String(r.brand).replace(/\s*\(مثال\)\s*$/, '').trim(),
+    item: r.item, cost: r.cost, isDemo: !!r.is_demo, active: !!r.active }));
 }
 
 function voucherOut(v) {
@@ -2077,6 +2079,10 @@ document.title='SufraGreen — الأثر المباشر';})();</script>
 
 function receiptHtml(f, month, rows, freshKg, compKg) {
   const meals = Math.round(freshKg * 2.5);
+  // نقاط الشهر: اللي اكسبها من الاستلامات، واللي صرفها على مكافآت، والرصيد الحالي
+  const ptsEarned = db.prepare("SELECT COALESCE(SUM(delta), 0) n FROM points_ledger WHERE fighter_id = ? AND delta > 0 AND substr(created_at, 1, 7) = ?").get(f.id, month).n;
+  const ptsSpent = db.prepare("SELECT COALESCE(SUM(-delta), 0) n FROM points_ledger WHERE fighter_id = ? AND delta < 0 AND substr(created_at, 1, 7) = ?").get(f.id, month).n;
+  const ptsBalance = pointsBalance(f.id);
   const co2 = Math.round((freshKg + compKg) * 2.4);
   const label = new Date(month + '-01T00:00:00').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
   const labelAr = new Date(month + '-01T00:00:00').toLocaleString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
@@ -2115,6 +2121,7 @@ function receiptHtml(f, month, rows, freshKg, compKg) {
       <div class="card"><b>${meals}</b><span data-ar="وجبات اتوفّرت">Meals provided</span></div>
       <div class="card"><b>${co2} kg</b><span data-ar="انبعاثات CO₂e اتجنّبت">CO₂e avoided</span></div>
     </div>
+    <p style="font-size:12px;margin:0 0 14px;color:#1c1917" data-ar="نقاطك الشهر ده: +${ptsEarned} · اتصرف ${ptsSpent} · الرصيد الحالي ${ptsBalance} نقطة">Your points this month: +${ptsEarned} · spent ${ptsSpent} · current balance ${ptsBalance}</p>
     <table><thead><tr><th data-ar="الشحنة">Shipment</th><th data-ar="التاريخ">Date</th><th data-ar="النوع">Stream</th><th data-ar="الأكل">Items</th><th class="r" data-ar="الوزن">Weight</th></tr></thead><tbody>
       ${rows.length ? rows.map(line).join('') : '<tr><td colspan="5" style="color:#a8a29e" data-ar="مفيش استلامات كاملة الشهر ده.">No completed pickups in this month.</td></tr>'}
     </tbody></table>

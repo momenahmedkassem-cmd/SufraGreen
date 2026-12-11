@@ -365,13 +365,13 @@ function notify(audience, refId, kind, title, body, donationId) {
   if (n) return;
   const now = new Date().toISOString();
   const demo = [
-    ['Carrefour (مثال)', 'قسيمة 50 جنيه على مشترياتك', 500],
-    ['Carrefour (مثال)', 'كيس مشتريات أساسي', 900],
-    ['KidZania (مثال)', 'تذكرة دخول لطفل', 1200],
-    ['KidZania (مثال)', 'تذكرة عائلية (4 أفراد)', 4000],
-    ['Talabat (مثال)', 'خصم على أول أوردر', 400],
-    ['Metro Market (مثال)', 'قسيمة 100 جنيه', 1000],
-    ['City Stars Cinema (مثال)', 'تذكرتان سينما', 1500]
+    ['Carrefour', 'قسيمة 50 جنيه على مشترياتك', 500],
+    ['Carrefour', 'كيس مشتريات أساسي', 900],
+    ['KidZania', 'تذكرة دخول لطفل', 1200],
+    ['KidZania', 'تذكرة عائلية (4 أفراد)', 4000],
+    ['Talabat', 'خصم على أول أوردر', 400],
+    ['Metro Market', 'قسيمة 100 جنيه', 1000],
+    ['City Stars Cinema', 'تذكرتان سينما', 1500]
   ];
   const ins = db.prepare('INSERT INTO rewards (brand, item, cost, is_demo, active, created_at) VALUES (?, ?, ?, 1, 1, ?)');
   for (const [brand, item, cost] of demo) ins.run(brand, item, cost, now);

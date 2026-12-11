@@ -160,6 +160,19 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
           'a master/super role label is on screen: ' + JSON.stringify((screenText.match(/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/) || [''])[0]));
         noOldCompost(screenText, 'the ' + label + ' screen');
       });
+      if (role === 'fighter') {
+        await s.check(label + ': the kitchen sees its points card with example rewards locked', async () => {
+          if (!page) { page = await open(role, lang); await page.setViewport({ width: 390, height: 844, isMobile: true }); }
+          const info = await page.evaluate(() => {
+            const el = document.getElementById('sgPoints');
+            return { card: !!el, text: el ? el.innerText : '',
+                     locked: el ? el.querySelectorAll('.sg-redeem').length : 0 };
+          });
+          ok(info.card, 'the points card is on the kitchen page');
+          ok(/مثال|Example/.test(info.text), 'the example rewards are labelled as examples');
+          eq(info.locked, 0, 'no example reward can be redeemed');
+        });
+      }
       if (lang === 'ar') {
         await s.check(label + ': no English left in the interface', async () => {
           if (!page) { page = await open(role, lang); await page.setViewport({ width: 390, height: 844, isMobile: true }); }
