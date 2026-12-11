@@ -1048,9 +1048,18 @@
     setCard('cardModeLeader', ar ? 'أنا أدمن' : "I'm an Admin",
       ar ? 'جمعية خيرية أو جامع — افتح الوارد، شوف المكان، واستلم'
          : 'Charity or collector — open the inbox, see the location, and collect');
-    setCard('cardModeAdmin', ar ? 'دخول' : 'Sign in',
-      ar ? 'صاحب المنصة — اعتماد الجمعيات وإصدار الأكواد'
-         : 'Platform owner — approve partners and issue codes');
+    setCard('cardModeAdmin', ar ? 'دخول' : 'Sign in', '');
+    // صاحب المنصة مش إعلان: الكارت بتاعه بيتشال من الصف خالص، والدخول بيبقى لينك
+    // صغير في الشريط العلوي. الشاشة بتفضل شغالة زي ما هي بعد الدخول.
+    var adminCard = document.getElementById('cardModeAdmin');
+    if (adminCard) {
+      adminCard.style.display = 'none';
+      adminCard.setAttribute('aria-hidden', 'true');
+      var cardGrid = adminCard.parentElement;
+      if (cardGrid && cardGrid.className.indexOf('md:grid-cols-3') > -1) {
+        cardGrid.className = cardGrid.className.replace('md:grid-cols-3', 'md:grid-cols-2');
+      }
+    }
     // نوع المستلم في فورم التقديم: جمعية (طازج) أو جامع (بواقي)
     var sel = document.querySelector('select[onchange*="appSpec"]');
     if (sel) {
@@ -1127,6 +1136,18 @@
         SG.api.post('/auth/logout').then(function () { location.reload(); }).catch(function () { location.reload(); });
       };
       bar.appendChild(out);
+    }
+    if (!state.sessionRole) {
+      var quiet = document.createElement('button');
+      quiet.type = 'button';
+      quiet.id = 'sgQuietSignIn';
+      quiet.className = 'py-1 leading-none text-[10px] font-bold text-stone-500 whitespace-nowrap hover:text-[#064e3b] cursor-pointer';
+      quiet.textContent = (typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? 'دخول' : 'Sign in';
+      quiet.onclick = function (e) {
+        e.stopPropagation();
+        if (typeof selectMode === 'function') selectMode('admin');
+      };
+      bar.insertBefore(quiet, bar.firstChild);
     }
     var langBtn = document.createElement('button');
     langBtn.type = 'button';

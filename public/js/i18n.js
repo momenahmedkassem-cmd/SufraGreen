@@ -92,14 +92,14 @@
     /* ---------- الهيدر والغلاف ---------- */
     'Reset': 'إعادة', 'Sign Out': 'خروج', 'Sign In': 'دخول', 'Sign In ': 'دخول ',
     'Rescue Fresh Food & Compost Scraps': 'أنقذ الأكل الطازج وبواقي الخضار',
-    '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': '🍎 أكل طازج → جمعيات \u00a0•\u00a0 🍌 بواقي → جامع',
+    '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': 'أكل طازج → جمعيات \u00a0•\u00a0 بواقي → جامع',
     'Motion: On': 'الحركة: مفعّلة', 'Motion: Off': 'الحركة: موقوفة',
     "I'm a Fighter": 'أنا مطبخ', "I'm a Leader": 'أنا جمعية', 'Master Admin': 'أدمن',
     'Restaurants • Hotels • Bakeries — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
     'Restaurants • Homes • Hotels — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
     'Charity or Compost Leader — Open inbox, view map location & collect': 'جمعية أو جامع — افتح الوارد، شوف الموقع، واستلم',
     'Momen Ahmed Kassem — Approve Leaders & issue 5-digit codes': 'مؤمن أحمد قاسم — اعتماد الجمعيات وإصدار الأكواد',
-    'Step 1 • Donors': 'خطوة ١ • المطابخ', 'Step 2 • Collectors': 'خطوة ٢ • الجمعيات',
+    'Step 1 • Donors': '١ • المطابخ', 'Step 2 • Collectors': '٢ • الجمعيات',
     'Enter 5-Digit Leader Code': 'اكتب كود الجمعية (٥ أرقام)',
     'Verify': 'تحقق', 'Use': 'استخدم', 'Quick codes:': 'أكواد سريعة:',
     '20455 (Charity)': '20455 (جمعية)', '30912 (Compost)': '30912 (جامع)',
@@ -643,6 +643,9 @@
   // نوعين بس — جمعية خيرية وجامع — بنصلّحها وقت العرض، من غير ما نلمس تصميم
   // الصفحة الأصلي (public/index.html بيفضل زي ما هو بالحرف).
   var COPY_EN = [
+    ['Step 1 • Donors', '1 • Kitchens'],
+    ['Step 2 • Collectors', '2 • Charities'],
+    ['\ud83c\udf4e Fresh meals → Charity \u00a0•\u00a0 \ud83c\udf4c Spoiled scraps → Organic Compost', 'Fresh meals → Charity \u00a0•\u00a0 Scraps → Collector'],
     ['Rescue Fresh Food & Compost Scraps', 'Rescue Fresh Food & Scraps'],
     ['Spoiled scraps → Organic Compost', 'Spoiled scraps → Collector'],
     ['Charity or Compost Leader — Open inbox, view map location & collect', 'Charity or Collector — Open inbox, view map location & collect'],
@@ -671,6 +674,20 @@
     for (var j = 0; j < jobs.length; j++) jobs[j][0].nodeValue = jobs[j][1];
   }
 
+  // سطر الأرقام تحت كان بيبدأ بإيموجي، وبيطلع مربع فاضي على أي جهاز ملهوش خط
+  // إيموجي. بنشيله ونسيب الكلام والأرقام لوحدهم.
+  var EMOJI_RE = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu;
+  function stripStatEmoji() {
+    var box = document.getElementById('compactFooterStats');
+    if (!box) return;
+    var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null), n;
+    while ((n = w.nextNode())) {
+      var t = n.nodeValue || '';
+      var out = t.replace(EMOJI_RE, '').replace(/^\s+/, '');
+      if (out !== t) n.nodeValue = out;
+    }
+  }
+
   var labelTimer = null;
   function scheduleLabels() {
     if (labelTimer) return;
@@ -684,6 +701,7 @@
       for (var i = 0; i < muts.length; i++) {
         var added = muts[i].addedNodes;
         for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); scrubRoles(added[j]); scrubCopyEn(added[j]); }
+        stripStatEmoji();
       }
       scheduleLabels();
     });
@@ -733,11 +751,13 @@
     if (lang === 'ar') walk(document.body);
     scrubRoles(document.body);
     scrubCopyEn(document.body);
+    stripStatEmoji();
     // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة والأسماء كل شوية في أول ثواني
     var ticks = 0;
     var iv = setInterval(function () {
       if (lang === 'ar') walk(document.body);
       scrubCopyEn(document.body);
+      stripStatEmoji();
       labelControls();
       if (++ticks > 20) clearInterval(iv);
     }, 250);
