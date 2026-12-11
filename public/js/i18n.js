@@ -31,7 +31,7 @@
     'This is a fresh system. A kitchen registers once and gets its own 5-digit code — after that it can send food in three taps.': 'النظام جديد وفاضي. المطبخ بيسجّل مرة واحدة وبياخد كوده، وبعدها بيبعت الأكل في ٣ ضغطات.',
     'Register the first kitchen': 'سجّل أول مطبخ',
     'No partners yet': 'مفيش جمعيات لسه',
-    'Charities and compost partners apply from the landing page; you approve them here and the system issues their code.': 'الجمعيات وشركاء الكمبوست بيقدّموا من الصفحة الرئيسية؛ انت بتعتمدهم هنا والنظام بيطلع لهم الكود.',
+    'Charities and collectors apply from the landing page; you approve them here and the system issues their code.': 'الجمعيات والجامعين بيقدّموا من الصفحة الرئيسية؛ انت بتعتمدهم هنا والنظام بيطلع لهم الكود.',
     'The code is 5 digits.': 'الكود ٥ أرقام.',
     'Use at least 10 characters.': 'استخدم ١٠ حروف على الأقل.',
     'Password changed. Other sessions signed out.': 'اتغيرت كلمة السر، وكل الجلسات التانية اتقفلت.',
@@ -72,7 +72,7 @@
     'suspended a partner': 'أوقف جمعية', 'reactivated a partner': 'رجّع جمعية',
     'loaded demo data': 'حمّل داتا تجريبية', 'wiped the database': 'مسح قاعدة البيانات',
     'kitchen': 'مطبخ', 'partner': 'جمعية', 'admin': 'أدمن', 'system': 'النظام', 'schedule': 'الجدول',
-    'Charity': 'جمعية', 'Compost': 'كمبوست',
+    'Charity': 'جمعية', 'Compost': 'جامع',
     'Code copied': 'الكود اتنسخ',
     'Partner performance': 'أداء الجمعيات',
     'Who answers fast, who declines, and how much actually gets collected.': 'مين بيرد بسرعة، مين بيرفض، وقد إيه بيتجمع فعلًا.',
@@ -92,17 +92,17 @@
     /* ---------- الهيدر والغلاف ---------- */
     'Reset': 'إعادة', 'Sign Out': 'خروج', 'Sign In': 'دخول', 'Sign In ': 'دخول ',
     'Rescue Fresh Food & Compost Scraps': 'أنقذ الأكل الطازج وبواقي الخضار',
-    '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': '🍎 أكل طازج → جمعيات \u00a0•\u00a0 🍌 بواقي → كمبوست عضوي',
+    '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': '🍎 أكل طازج → جمعيات \u00a0•\u00a0 🍌 بواقي → جامع',
     'Motion: On': 'الحركة: مفعّلة', 'Motion: Off': 'الحركة: موقوفة',
     "I'm a Fighter": 'أنا مطبخ', "I'm a Leader": 'أنا جمعية', 'Master Admin': 'أدمن',
     'Restaurants • Hotels • Bakeries — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
     'Restaurants • Homes • Hotels — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
-    'Charity or Compost Leader — Open inbox, view map location & collect': 'جمعية أو كمبوست — افتح الوارد، شوف الموقع، واستلم',
+    'Charity or Compost Leader — Open inbox, view map location & collect': 'جمعية أو جامع — افتح الوارد، شوف الموقع، واستلم',
     'Momen Ahmed Kassem — Approve Leaders & issue 5-digit codes': 'مؤمن أحمد قاسم — اعتماد الجمعيات وإصدار الأكواد',
     'Step 1 • Donors': 'خطوة ١ • المطابخ', 'Step 2 • Collectors': 'خطوة ٢ • الجمعيات',
     'Enter 5-Digit Leader Code': 'اكتب كود الجمعية (٥ أرقام)',
     'Verify': 'تحقق', 'Use': 'استخدم', 'Quick codes:': 'أكواد سريعة:',
-    '20455 (Charity)': '20455 (جمعية)', '30912 (Compost)': '30912 (كمبوست)',
+    '20455 (Charity)': '20455 (جمعية)', '30912 (Compost)': '30912 (جامع)',
     'Admin': 'أدمن', 'MASTER': 'أساسي',
 
     /* ---------- تابات المطبخ ---------- */
@@ -116,14 +116,14 @@
     'Preview Map': 'معاينة الخريطة',
     'Restaurant / Home / Hotel Name': 'اسم المطعم / الفندق / المخبز',
     'Street address or Google Maps link': 'العنوان أو لينك جوجل ماب',
-    'Charity (Meals)': 'جمعية (وجبات)', 'Compost (Scraps)': 'كمبوست (بواقي)', 'Both Streams': 'الاتنين',
+    'Charity (Meals)': 'جمعية (وجبات)', 'Compost (Scraps)': 'جامع (بواقي)', 'Both Streams': 'الاتنين',
     'Pickup Location (Sent to Leader)': 'مكان الاستلام (بيتبعت للجمعية)',
     'Street address, landmark, or paste Google Maps link': 'العنوان أو علامة مميزة أو لينك جوجل ماب',
     'Pickup window / gate notes (optional)': 'وقت الاستلام / ملاحظات البوابة (اختياري)',
     'What are you donating? (e.g., 20 meals or 15kg fruit peels)': 'بتتبرع بإيه؟ (مثال: ٢٠ وجبة أو ١٥ كجم قشور فاكهة)',
     'Weight (kg)': 'الوزن (كجم)',
     'Fresh Edible Food': 'أكل طازج صالح', 'Community meals': 'وجبات للمحتاجين',
-    'Spoiled / Scraps': 'بواقي / تالف', 'Organic compost': 'كمبوست عضوي',
+    'Spoiled / Scraps': 'بواقي / تالف', 'Organic compost': 'بواقي',
     'No shipments yet.': 'مفيش شحنات لسه.',
     'No shipments assigned to this code yet.': 'مفيش شحنات متعينة للكود ده لسه.',
     'Map': 'خريطة', 'Msg': 'رسالة', 'Message': 'رسالة',
@@ -151,7 +151,7 @@
     'Master Admin Login': 'دخول الأدمن',
     'Password': 'كلمة السر', 'Email': 'الإيميل', 'Name': 'الاسم', 'Phone Number': 'رقم الموبايل',
     'Your Full Name': 'اسمك بالكامل',
-    'Charity or Compost Facility Name': 'اسم الجمعية أو منشأة الكمبوست',
+    'Charity or Collector Name': 'اسم الجمعية أو الجامع',
     'Submit Leader Request': 'ابعت طلب الانضمام',
     'Reviewed by Master Leader': 'بيتراجع من',
     '✓ Submitted! Master Admin can now approve it.': '✓ تم الإرسال! الأدمن هيراجعه.',
@@ -236,7 +236,7 @@
       'مفيش حاجة لسه. القبول والرفض والتسليم بيوصلوا هنا.',
 
     /* ---------- حالات ---------- */
-    'Meals Saved': 'وجبات اتوفرت', 'Organic Compost': 'كمبوست عضوي', 'CO2 Prevented': 'CO₂ اتجنب',
+    'Meals Saved': 'وجبات اتوفرت', 'Organic Compost': 'بواقي', 'CO2 Prevented': 'CO₂ اتجنب',
     'Rescue Fresh Food': 'أنقذ الأكل الطازج',
     'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Declined': 'مرفوض', 'Expired': 'منتهية',
     'Pending': 'معلق',
@@ -246,8 +246,8 @@
     /* ---------- فئات المطابخ والجمعيات ---------- */
     'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين',
     'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم',
-    'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
-    'Meals + Compost': 'وجبات + كمبوست', 'Organic Compost': 'كمبوست عضوي',
+    'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع',
+    'Meals + Compost': 'وجبات + بواقي', 'Organic Compost': 'بواقي',
     'Master Admin': 'أدمن', 'Open': 'افتح',
 
     /* ---------- رسايل أخطاء في الواجهة ---------- */
@@ -368,8 +368,8 @@
     [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
     [/^\(([A-Za-z +]+)\)$/, function (full, word) {
-      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
-        'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية', 'Meals + Compost': 'وجبات + كمبوست' };
+      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع',
+        'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية', 'Meals + Compost': 'وجبات + بواقي' };
       return m[word] ? '(' + m[word] + ')' : full;
     }],
     // كود متخفي في شحنات المطبخ: "Your Shipments (#48•••)"
@@ -462,11 +462,11 @@
       return translateText(head) + ' • ' + time + ' ' + (half === 'AM' ? 'ص' : 'م');
     }],
     [/^(.+) · (Edible Meals|Organic Compost|Meals \+ Compost)$/, function (full, head, label) {
-      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
+      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'جامع', 'Meals + Compost': 'وجبات + بواقي' };
       return head + ' · ' + (m[label] || label);
     }],
     [/^(Edible Meals|Organic Compost|Meals \+ Compost) • (.+)$/, function (full, label, rest) {
-      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
+      var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'بواقي', 'Meals + Compost': 'وجبات + بواقي' };
       return (m[label] || label) + ' • ' + rest;
     }],
     [/^Master Admin: (.+)$/, 'أدمن: $1'],
@@ -639,6 +639,38 @@
     for (var i = 0; i < jobs.length; i++) jobs[i][0].nodeValue = jobs[i][1];
   }
 
+  // نصوص إنجليزي لسه بتقول "Organic Compost" كأنه نوع شريك. بعد ما بقى عندنا
+  // نوعين بس — جمعية خيرية وجامع — بنصلّحها وقت العرض، من غير ما نلمس تصميم
+  // الصفحة الأصلي (public/index.html بيفضل زي ما هو بالحرف).
+  var COPY_EN = [
+    ['Rescue Fresh Food & Compost Scraps', 'Rescue Fresh Food & Scraps'],
+    ['Spoiled scraps → Organic Compost', 'Spoiled scraps → Collector'],
+    ['Charity or Compost Leader — Open inbox, view map location & collect', 'Charity or Collector — Open inbox, view map location & collect'],
+    ['Charity or Compost Facility Name', 'Charity or Collector Name'],
+    ['Compost (Scraps)', 'Collector (Scraps)'],
+    ['30912 (Compost)', '30912 (Collector)'],
+    ['Meals + Compost', 'Meals + Scraps'],
+    ['Organic Compost', 'Scraps']
+  ];
+
+  function scrubCopyEn(root) {
+    if (lang !== 'en') return;
+    var node = root && root.nodeType === 1 ? root : document.body;
+    if (!node) return;
+    var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
+    var n, jobs = [];
+    while ((n = walker.nextNode())) {
+      var t = n.nodeValue;
+      if (!t) continue;
+      var out = t;
+      for (var i = 0; i < COPY_EN.length; i++) {
+        if (out.indexOf(COPY_EN[i][0]) > -1) out = out.split(COPY_EN[i][0]).join(COPY_EN[i][1]);
+      }
+      if (out !== t) jobs.push([n, out]);
+    }
+    for (var j = 0; j < jobs.length; j++) jobs[j][0].nodeValue = jobs[j][1];
+  }
+
   var labelTimer = null;
   function scheduleLabels() {
     if (labelTimer) return;
@@ -651,7 +683,7 @@
     observer = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var added = muts[i].addedNodes;
-        for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); scrubRoles(added[j]); }
+        for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); scrubRoles(added[j]); scrubCopyEn(added[j]); }
       }
       scheduleLabels();
     });
@@ -700,10 +732,12 @@
     startObserver();
     if (lang === 'ar') walk(document.body);
     scrubRoles(document.body);
+    scrubCopyEn(document.body);
     // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة والأسماء كل شوية في أول ثواني
     var ticks = 0;
     var iv = setInterval(function () {
       if (lang === 'ar') walk(document.body);
+      scrubCopyEn(document.body);
       labelControls();
       if (++ticks > 20) clearInterval(iv);
     }, 250);

@@ -12,6 +12,14 @@ const SHOTS = process.env.SG_SHOT_DIR || '';
 // Symbols and language labels that are legitimately not translated.
 const DATA_WORDS = ['SufraGreen', 'QR', 'CSV', 'PIN', 'CO₂', 'EN', 'ع'];
 
+// بعد ما بقى عندنا نوعين شركاء بس — جمعية خيرية وجامع — مفيش شاشة تعرض
+// "Organic Compost" كأنه نوع، ولا تقول "شركاء كمبوست".
+const OLD_COMPOST = /Organic Compost|Organic compost|كمبوست عضوي|Compost Leader|Compost \(Scraps\)|Compost Facility|شركاء الكمبوست|شركاء كمبوست/;
+function noOldCompost(body, where) {
+  const hit = body.match(OLD_COMPOST);
+  ok(!hit, 'old compost wording on ' + where + ': ' + JSON.stringify(hit ? hit[0] : ''));
+}
+
 async function collectDataStrings(base, adminEmail, adminPassword) {
   const c = client(base);
   await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
@@ -133,6 +141,7 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
         const screenText = await page.evaluate(() => document.body.innerText);
         ok(!/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/.test(screenText),
           'a master/super role label is on screen: ' + JSON.stringify((screenText.match(/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/) || [''])[0]));
+        noOldCompost(screenText, 'the ' + label + ' screen');
       });
       if (lang === 'ar') {
         await s.check(label + ': no English left in the interface', async () => {
@@ -213,6 +222,7 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
         ok(/SufraGreen system status/.test(body), 'English heading is on screen');
         ok(/Version/.test(body), 'English row labels are on screen');
       }
+      noOldCompost(body, 'the status page in ' + lang);
       await page.close();
     });
   }
@@ -242,6 +252,7 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
       } else {
         ok(/Food rescued from commercial kitchens/.test(body), 'English heading is on screen');
       }
+      noOldCompost(body, 'the impact page in ' + lang);
       if (shotDir && lang === 'ar') {
         fs.mkdirSync(shotDir, { recursive: true });
         await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });

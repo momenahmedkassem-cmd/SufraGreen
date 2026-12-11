@@ -411,7 +411,7 @@
       box2.id = 'sgNoPartners';
       box2.className = 'bg-white p-5 rounded-2xl border border-stone-200 space-y-1';
       box2.innerHTML = '<h3 class="text-sm font-extrabold text-stone-900">No partners yet</h3>' +
-        '<p class="text-[11px] text-stone-500">Charities and compost partners apply from the landing page; you approve them here and the system issues their code.</p>';
+        '<p class="text-[11px] text-stone-500">Charities and collectors apply from the landing page; you approve them here and the system issues their code.</p>';
       root.appendChild(box2);
     }
   }

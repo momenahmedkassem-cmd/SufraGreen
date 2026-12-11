@@ -37,7 +37,7 @@ const MIME = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8'
 };
 
-const LABELS = { charity: 'Edible Meals', compost: 'Organic Compost', both: 'Meals + Compost' };
+const LABELS = { charity: 'Edible Meals', compost: 'Scraps', both: 'Meals + Scraps' };
 // نوع المستلم: جمعية خيرية بتاخد الفايض الطازج، وجامع بياخد البواقي للكمبوست.
 const PARTNER_KINDS = ['charity', 'collector'];
 const PARTNER_KIND_LABELS = { charity: 'Charity', collector: 'Collector' };
@@ -1794,7 +1794,7 @@ function publicImpactHtml() {
 <div class="hero"><div class="wrap">
   <span class="live"><span class="dot"></span><span data-ar="أرقام الشبكة مباشرة">LIVE NETWORK NUMBERS</span></span>
   <h1 data-ar="أكل اتنقذ من مطابخ ومحلات تجارية">Food rescued from commercial kitchens</h1>
-  <p data-ar="سفرة خضراء بتوصّل المطاعم والفنادق والمخابز والكاترينج بالجمعيات الخيرية وشركاء الكمبوست، فالفايض الصالح للأكل يروح لناس محتاجاه والبواقي تتحوّل سماد. الصفحة دي بتحدّث نفسها.">SufraGreen connects restaurants, hotels, bakeries and caterers with charities and compost partners, so edible surplus feeds people and scraps become soil. This page updates itself.</p>
+  <p data-ar="سفرة خضراء بتوصّل المطاعم والفنادق والمخابز والكاترينج بالجمعيات الخيرية والجامعين، فالفايض الصالح للأكل يروح لناس محتاجاه والبواقي تتحوّل سماد. الصفحة دي بتحدّث نفسها.">SufraGreen connects restaurants, hotels, bakeries and caterers with charities and collectors, so edible surplus feeds people and scraps become soil. This page updates itself.</p>
 </div></div>
 <main class="wrap">
   <div class="grid">
@@ -1803,7 +1803,7 @@ function publicImpactHtml() {
     ${card(co2.toLocaleString() + ' kg', 'CO₂e avoided', 'انبعاثات CO₂e اتجنّبت', 'per kg diverted', 'لكل كجم اتحوّل')}
     ${card(String(totals.completed), 'Completed handovers', 'تسليمات اكتملت', totals.pending + ' in progress', totals.pending + ' قيد التنفيذ')}
     ${card(String(kitchens), 'Commercial kitchens', 'مطابخ ومحلات تجارية', 'restaurants · hotels · bakeries', 'مطاعم · فنادق · مخابز')}
-    ${card(String(partners), 'Charity & compost partners', 'جمعيات وشركاء كمبوست', 'approved by the network', 'معتمدين من الشبكة')}
+    ${card(String(partners), 'Charities & collectors', 'جمعيات وجامعين', 'approved by the network', 'معتمدين من الشبكة')}
   </div>
   <h2 data-ar="أكتر المطابخ اللي أنقذت">Top rescuing kitchens</h2>
   <div class="panel">${topRows || '<div class="row"><span data-ar="لسه مفيش تسليمات كاملة.">No completed pickups yet.</span></div>'}</div>
