@@ -45,6 +45,14 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(js.status, 200, 'i18n.js');
   });
 
+  await s.check('the status page loads in Arabic and carries its English copy', async () => {
+    const r = await anon.get('/status');
+    eq(r.status, 200, 'status page');
+    includes(r.text, 'حالة نظام SufraGreen', 'Arabic heading');
+    includes(r.text, 'data-en=', 'English copy is in the page');
+    includes(r.text, 'SufraGreen system status', 'English heading present');
+  });
+
   await s.check('the public impact page loads in English and carries its Arabic copy', async () => {
     const r = await anon.get('/impact');
     eq(r.status, 200, 'impact status');

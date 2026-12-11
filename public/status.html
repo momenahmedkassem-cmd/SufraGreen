@@ -34,11 +34,12 @@
   .bar i.hi { background: #d97706; }
   a { color: #047857; }
   .hidden { display: none; }
+  html[dir="ltr"] td:last-child { text-align: right; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>حالة نظام SufraGreen</h1>
+  <h1 data-en="SufraGreen system status">حالة نظام SufraGreen</h1>
   <div class="sub" id="stamp">بنجيب الحالة…</div>
 
   <div class="card hero" id="hero">
@@ -52,13 +53,13 @@
   </div>
 
   <div class="card hidden" id="warnCard" style="border-color:#fcd34d;background:#fffbeb">
-    <b style="font-size:14px">محتاج انتباه</b>
+    <b style="font-size:14px" data-en="Needs attention">محتاج انتباه</b>
     <div class="note" id="warnList" style="color:#92400e"></div>
   </div>
 
   <div class="card">
     <table id="baseTable"></table>
-    <div class="note">
+    <div class="note" data-en="This page reads from the same server that runs the site. Green means everything is working. Backup details and counts appear when you are signed in as an admin.">
       الصفحة دي بتقرأ من نفس السيرفر اللي بيشغّل الموقع. لو النتيجة خضرا يبقى كل حاجة شغالة.
       تفاصيل النسخ الاحتياطي والأعداد بتظهر لو دخلت كأدمن.
     </div>
@@ -66,18 +67,79 @@
 </div>
 <script>
 (function () {
+  // الصفحة دي بره التطبيق، فمفيش i18n.js معاها: بنقرأ نفس مفتاح اللغة اللي التطبيق
+  // بيستخدمه (sg_lang) أو ?lang=en من اللينك، والأصلي عربي لو مفيش اختيار.
+  var LANG = 'ar';
+  try { LANG = localStorage.getItem('sg_lang') === 'en' ? 'en' : 'ar'; } catch (e) {}
+  var q = location.search;
+  if (q.indexOf('lang=en') > -1) LANG = 'en'; else if (q.indexOf('lang=ar') > -1) LANG = 'ar';
+
+  var T = {
+    ar: {
+      title: 'حالة النظام — SufraGreen',
+      loading: 'بنجيب الحالة…',
+      checking: 'بنتأكد…', oneMoment: 'لحظة واحدة',
+      okHead: 'النظام شغال تمام', badHead: 'فيه مشكلة',
+      upNow: 'شغال دلوقتي', upMin: 'شغال من ', upMinEnd: ' دقيقة', upHour: 'شغال من ', upHourEnd: ' ساعة',
+      version: 'الإصدار', dbErr: 'قاعدة البيانات مش راضية ترد',
+      stampPrefix: 'آخر فحص: ',
+      database: 'قاعدة البيانات', dbOk: 'سليمة', dbBad: 'فيها مشكلة',
+      dataDir: 'مجلد البيانات', dirOk: 'قابل للكتابة', dirBad: 'مش قابل للكتابة',
+      kitchens: 'المطابخ', partners: 'الجمعيات المعتمدة', shipments: 'الشحنات',
+      pending: 'شحنات مستنية رد', backups: 'نسخ احتياطية محفوظة', newest: 'آخر نسخة',
+      none: 'لسه مفيش', used: 'المساحة المستخدمة',
+      storageA: 'المساحة المتاحة على الخطة المجانية جيجا واحدة. المستخدم منها ',
+      storageB: '%',
+      unreachable: 'مش قادر أوصل للسيرفر', retry: 'جرّب تحديث الصفحة بعد شوية.',
+      byteUnits: ['بايت', 'كيلو', 'ميجا', 'جيجا'],
+      lessThanHour: 'من أقل من ساعة', fromHours: 'من ', fromHoursEnd: ' ساعة', fromDays: 'من ', fromDaysEnd: ' يوم'
+    },
+    en: {
+      title: 'System status — SufraGreen',
+      loading: 'Checking…',
+      checking: 'Checking…', oneMoment: 'One moment',
+      okHead: 'Everything is running', badHead: 'Something is wrong',
+      upNow: 'just started', upMin: 'up for ', upMinEnd: ' minutes', upHour: 'up for ', upHourEnd: ' hours',
+      version: 'Version', dbErr: 'the database is not answering',
+      stampPrefix: 'Last check: ',
+      database: 'Database', dbOk: 'healthy', dbBad: 'has a problem',
+      dataDir: 'Data folder', dirOk: 'writable', dirBad: 'not writable',
+      kitchens: 'Kitchens', partners: 'Approved partners', shipments: 'Shipments',
+      pending: 'Shipments awaiting an answer', backups: 'Backups kept', newest: 'Newest backup',
+      none: 'none yet', used: 'Space used',
+      storageA: 'The free plan gives one gigabyte. ',
+      storageB: '% is in use',
+      unreachable: 'Cannot reach the server', retry: 'Try reloading the page in a moment.',
+      byteUnits: ['bytes', 'KB', 'MB', 'GB'],
+      lessThanHour: 'less than an hour ago', fromHours: '', fromHoursEnd: ' hours ago', fromDays: '', fromDaysEnd: ' days ago'
+    }
+  };
+  var S = T[LANG];
+  function t(k) { return S[k]; }
+
+  if (LANG === 'en') {
+    document.documentElement.lang = 'en';
+    document.documentElement.dir = 'ltr';
+    document.title = S.title;
+    document.getElementById('stamp').textContent = S.loading;
+    document.getElementById('headline').textContent = S.checking;
+    document.getElementById('detail').textContent = S.oneMoment;
+    var marked = document.querySelectorAll('[data-en]');
+    for (var i = 0; i < marked.length; i++) marked[i].textContent = marked[i].getAttribute('data-en');
+  }
+
   function fmtBytes(n) {
     if (!n && n !== 0) return '—';
-    var u = ['بايت', 'كيلو', 'ميجا', 'جيجا'], i = 0;
+    var u = t('byteUnits'), i = 0;
     while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
     return (i ? n.toFixed(1) : n) + ' ' + u[i];
   }
   function fmtAge(iso) {
     if (!iso) return '—';
     var h = (Date.now() - new Date(iso).getTime()) / 36e5;
-    if (h < 1) return 'من أقل من ساعة';
-    if (h < 24) return 'من ' + Math.round(h) + ' ساعة';
-    return 'من ' + Math.round(h / 24) + ' يوم';
+    if (h < 1) return t('lessThanHour');
+    if (h < 24) return t('fromHours') + Math.round(h) + t('fromHoursEnd');
+    return t('fromDays') + Math.round(h / 24) + t('fromDaysEnd');
   }
   function row(k, v) { return '<tr><td>' + k + '</td><td>' + v + '</td></tr>'; }
 
@@ -87,34 +149,39 @@
       var hero = document.getElementById('hero');
       var healthy = !!s.ok;
       hero.className = 'card hero ' + (healthy ? 'ok' : 'bad');
-      document.getElementById('headline').textContent = healthy ? 'النظام شغال تمام' : 'فيه مشكلة';
+      document.getElementById('headline').textContent = healthy ? t('okHead') : t('badHead');
       var up = Math.round(s.uptimeSeconds || 0);
-      var upText = up < 120 ? 'شغال دلوقتي' : (up < 7200 ? 'شغال من ' + Math.round(up / 60) + ' دقيقة' : 'شغال من ' + Math.round(up / 3600) + ' ساعة');
+      var upText = up < 120 ? t('upNow')
+        : (up < 7200 ? t('upMin') + Math.round(up / 60) + t('upMinEnd')
+        : t('upHour') + Math.round(up / 3600) + t('upHourEnd'));
       document.getElementById('detail').textContent = healthy
-        ? 'الإصدار ' + s.version + ' · ' + upText
-        : (s.databaseError || 'قاعدة البيانات مش راضية ترد');
-      document.getElementById('stamp').textContent = 'آخر فحص: ' + new Date().toLocaleString('ar-EG-u-nu-latn');
+        ? t('version') + ' ' + s.version + ' · ' + upText
+        : (s.databaseError || t('dbErr'));
+      document.getElementById('stamp').textContent = t('stampPrefix') +
+        new Date().toLocaleString(LANG === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB');
 
-      var base = row('الإصدار', s.version)
-        + row('قاعدة البيانات', s.database === 'ok' ? 'سليمة' : 'فيها مشكلة')
-        + row('مجلد البيانات', s.dataDirWritable ? 'قابل للكتابة' : 'مش قابل للكتابة');
+      var base = row(t('version'), s.version)
+        + row(t('database'), s.database === 'ok' ? t('dbOk') : t('dbBad'))
+        + row(t('dataDir'), s.dataDirWritable ? t('dirOk') : t('dirBad'));
       document.getElementById('baseTable').innerHTML = base;
 
       if (s.admin) {
         var a = s.admin;
         document.getElementById('adminCard').className = 'card';
         document.getElementById('adminTable').innerHTML =
-          row('المطابخ', a.counts.kitchens)
-          + row('الجمعيات المعتمدة', a.counts.partners)
-          + row('الشحنات', a.counts.shipments)
-          + row('شحنات مستنية رد', a.counts.pending)
-          + row('نسخ احتياطية محفوظة', a.backups.count)
-          + row('آخر نسخة', a.backups.newest ? fmtAge(a.backups.newest) : 'لسه مفيش')
-          + row('المساحة المستخدمة', fmtBytes(a.dataBytes));
+          row(t('kitchens'), a.counts.kitchens)
+          + row(t('partners'), a.counts.partners)
+          + row(t('shipments'), a.counts.shipments)
+          + row(t('pending'), a.counts.pending)
+          + row(t('backups'), a.backups.count)
+          + row(t('newest'), a.backups.newest ? fmtAge(a.backups.newest) : t('none'))
+          + row(t('used'), fmtBytes(a.dataBytes));
         var pct = Math.min(100, Math.round((a.dataBytes / (1024 * 1024 * 1024)) * 100));
         var width = pct < 1 ? 0 : pct;
+        var pctText = LANG === 'ar' ? ((pct < 1 ? 'أقل من 1' : pct) + t('storageB'))
+          : (t('storageB').replace('%', pct < 1 ? 'under 1' : pct));
         document.getElementById('storageNote').innerHTML =
-          'المساحة المتاحة على الخطة المجانية جيجا واحدة. المستخدم منها ' + (pct < 1 ? 'أقل من 1' : pct) + '%' +
+          t('storageA') + pctText +
           '<div class="bar"><i class="' + (pct > 70 ? 'hi' : '') + '" style="width:' + width + '%"></i></div>';
         if (a.warnings && a.warnings.length) {
           document.getElementById('warnCard').className = 'card';
@@ -125,8 +192,8 @@
     .catch(function (e) {
       var hero = document.getElementById('hero');
       hero.className = 'card hero bad';
-      document.getElementById('headline').textContent = 'مش قادر أوصل للسيرفر';
-      document.getElementById('detail').textContent = 'جرّب تحديث الصفحة بعد شوية.';
+      document.getElementById('headline').textContent = t('unreachable');
+      document.getElementById('detail').textContent = t('retry');
       document.getElementById('stamp').textContent = e.message || '';
     });
 })();
