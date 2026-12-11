@@ -1076,13 +1076,17 @@
   // طبقة الأكل المتساقط كانت حروف إيموجي، وبتطلع مربع فاضي على أي جهاز ملهوش
   // خط إيموجي. بنرسم ورقة خضراء للطازج ودائرة مشطوبة للبواقي بدالها.
   function shapeSvg(spoiled, size) {
-    var s = Math.max(14, Math.round(size));
+    var s = Math.max(16, Math.round(size));
     if (spoiled) {
-      return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="1.5" aria-hidden="true">' +
-        '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg>';
+      // دائرة مشطوبة: البواقي اللي مش صالحة
+      return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="8.6" fill="rgba(252,211,77,.22)" stroke="#fcd34d" stroke-width="1.7"/>' +
+        '<line x1="6.4" y1="17.6" x2="17.6" y2="6.4" stroke="#fcd34d" stroke-width="1.7" stroke-linecap="round"/></svg>';
     }
-    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="#a7f3d0" stroke-width="1.5" aria-hidden="true">' +
-      '<path d="M4 20c0-8.5 6.5-14.5 16-15 .8 10-5.5 15.5-13 15.5H4z"/><path d="M4 20c3.2-5.2 7.2-8.4 12-10.5"/></svg>';
+    // ورقة خضراء: الفايض الطازج
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" aria-hidden="true">' +
+      '<path d="M4.5 19.5C4.5 10.5 10.5 4.5 20 4.5c0 9.5-6 15.5-15.5 15.5z" fill="rgba(167,243,208,.18)" stroke="#a7f3d0" stroke-width="1.7" stroke-linejoin="round"/>' +
+      '<path d="M4.5 19.5C7.5 14 11.5 9.5 16.5 6.5" stroke="#a7f3d0" stroke-width="1.4" stroke-linecap="round"/></svg>';
   }
 
   function drawFallingShapes() {
@@ -1108,18 +1112,22 @@
       return r;
     };
   }
-  document.addEventListener('DOMContentLoaded', function () {
+  // الطبقة بتترسم قبل ما الملف ده يتحمّل، فبنعيد الرسم فورًا وبعد كام لحظة،
+  // وكل مرة الصفحة تعيد الرسم.
+  drawFallingShapes();
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', drawFallingShapes);
+  }
+  var _fallTicks = 0;
+  var _fallTimer = setInterval(function () {
     drawFallingShapes();
-    var layer = document.getElementById('fallingFoodLayer');
-    if (layer && window.MutationObserver) {
-      new MutationObserver(function () { drawFallingShapes(); })
-        .observe(layer, { childList: true });
-    }
-  });
+    if (++_fallTicks > 12) clearInterval(_fallTimer);
+  }, 400);
 
   var _renderApp = window.renderApp;
   window.renderApp = function () {
     var out = _renderApp.apply(this, arguments);
+    drawFallingShapes();
     fixWording(document.body);
     bell();
     extraTabs();
