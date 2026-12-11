@@ -572,6 +572,23 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(dflt.json.fighter.kind, 'kitchen', 'falls back to kitchen');
   });
 
+  await s.check('the phone gets Arabic when the owner approves a kitchen', async () => {
+    const c = client(base);
+    const made = await c.post('/api/fighters', { name: 'Arabic Notice Kitchen', kind: 'kitchen', neighborhood: 'Maadi' });
+    eq(made.status, 201, 'register');
+    await admin.post('/api/admin/fighters/' + made.json.fighter.id + '/approve', {});
+    const seen = [];
+    for (let i = 0; i < 12; i++) {
+      const p = await c.get('/api/push/pending');
+      if (!p.json || !p.json.item) break;
+      seen.push(p.json.item.title + ' | ' + (p.json.item.body || ''));
+    }
+    const approval = seen.find((t) => t.indexOf('مطبخك اتوافق') !== -1);
+    ok(!!approval, 'the approval notice is in Arabic: ' + JSON.stringify(seen));
+    const latin = approval.replace(/[\d#·]+/g, '').match(/[A-Za-z]{3,}/g) || [];
+    eq(latin.length, 0, 'no English left in the approval notice: ' + JSON.stringify(latin));
+  });
+
   await s.check('a kitchen that registers itself waits for the owner before its first pickup', async () => {
     const c = client(base);
     const made = await c.post('/api/fighters', { name: 'Self Registered Kitchen', kind: 'kitchen', neighborhood: 'Dokki' });
