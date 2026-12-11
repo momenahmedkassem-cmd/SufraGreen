@@ -1422,9 +1422,13 @@ function publicImpactHtml() {
   const recent = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Completed' ORDER BY d.completed_at DESC LIMIT 8`).all();
   const meals = Math.round(totals.fresh * 2.5);
   const co2 = Math.round((totals.fresh + totals.compost) * 2.4);
-  const card = (big, label, sub) => `<div class="card"><b>${big}</b><span>${label}</span><i>${sub}</i></div>`;
+  // الصفحة دي بتتفتح بره التطبيق (مفيش i18n.js معاها)، فكل نص ثابت بياخد
+  // نسخته العربية في data-ar والسكريبت اللي تحت بيبدّلها لو لغة الموقع عربي.
+  const card = (big, label, labelAr, sub, subAr) => `<div class="card"><b>${big}</b>` +
+    `<span data-ar="${labelAr}">${label}</span><i data-ar="${subAr}">${sub}</i></div>`;
   const rows = recent.map((r) => `<div class="row"><div><b>${escapeHtml(r.items_desc)}</b><span>${escapeHtml(r.fighter_name)} · ${escapeHtml(r.leader_name)} · ${displayDate(r.completed_at || r.created_at)}</span></div><em>${r.weight_kg} kg</em></div>`).join('');
-  const topRows = top.map((r, i) => `<div class="row"><div><b>${i + 1}. ${escapeHtml(r.fighter_name)}</b><span>${escapeHtml(r.fighter_category || 'kitchen')} · ${escapeHtml(String(r.pickup_location || 'Cairo').split(',').slice(-2).join(',').trim())}</span></div><em>${Math.round(r.weight_kg)} kg</em></div>`).join('');
+  // الرقم والشرطة في span لوحده باتجاه LTR، وإلا العربي بيقلبهم ويطلعوا ".1"
+  const topRows = top.map((r, i) => `<div class="row"><div><b><span dir="ltr">${i + 1}.</span> ${escapeHtml(r.fighter_name)}</b><span>${escapeHtml(r.fighter_category || 'kitchen')} · ${escapeHtml(String(r.pickup_location || 'Cairo').split(',').slice(-2).join(',').trim())}</span></div><em>${Math.round(r.weight_kg)} kg</em></div>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60">
@@ -1458,25 +1462,32 @@ function publicImpactHtml() {
  a{color:var(--green)}
 </style></head><body>
 <div class="hero"><div class="wrap">
-  <span class="live"><span class="dot"></span> LIVE NETWORK NUMBERS</span>
-  <h1>Food rescued from commercial kitchens</h1>
-  <p>SufraGreen connects restaurants, hotels, bakeries and caterers with charities and compost partners, so edible surplus feeds people and scraps become soil. This page updates itself.</p>
+  <span class="live"><span class="dot"></span><span data-ar="أرقام الشبكة مباشرة">LIVE NETWORK NUMBERS</span></span>
+  <h1 data-ar="أكل اتنقذ من مطابخ ومحلات تجارية">Food rescued from commercial kitchens</h1>
+  <p data-ar="سفرة خضراء بتوصّل المطاعم والفنادق والمخابز والكاترينج بالجمعيات الخيرية وشركاء الكمبوست، فالفايض الصالح للأكل يروح لناس محتاجاه والبواقي تتحوّل سماد. الصفحة دي بتحدّث نفسها.">SufraGreen connects restaurants, hotels, bakeries and caterers with charities and compost partners, so edible surplus feeds people and scraps become soil. This page updates itself.</p>
 </div></div>
 <main class="wrap">
   <div class="grid">
-    ${card(Math.round(totals.fresh + totals.compost).toLocaleString() + ' kg', 'Surplus diverted', 'fresh ' + Math.round(totals.fresh) + ' kg · scraps ' + Math.round(totals.compost) + ' kg')}
-    ${card(meals.toLocaleString(), 'Meals provided', 'from fresh surplus')}
-    ${card(co2.toLocaleString() + ' kg', 'CO₂e avoided', 'per kg diverted')}
-    ${card(String(totals.completed), 'Completed handovers', totals.pending + ' in progress')}
-    ${card(String(kitchens), 'Commercial kitchens', 'restaurants · hotels · bakeries')}
-    ${card(String(partners), 'Charity & compost partners', 'approved by the network')}
+    ${card(Math.round(totals.fresh + totals.compost).toLocaleString() + ' kg', 'Surplus diverted', 'فائض اتحوّل', 'fresh ' + Math.round(totals.fresh) + ' kg · scraps ' + Math.round(totals.compost) + ' kg', 'طازج ' + Math.round(totals.fresh) + ' كجم · بواقي ' + Math.round(totals.compost) + ' كجم')}
+    ${card(meals.toLocaleString(), 'Meals provided', 'وجبات اتوفّرت', 'from fresh surplus', 'من الفائض الطازج')}
+    ${card(co2.toLocaleString() + ' kg', 'CO₂e avoided', 'انبعاثات CO₂e اتجنّبت', 'per kg diverted', 'لكل كجم اتحوّل')}
+    ${card(String(totals.completed), 'Completed handovers', 'تسليمات اكتملت', totals.pending + ' in progress', totals.pending + ' قيد التنفيذ')}
+    ${card(String(kitchens), 'Commercial kitchens', 'مطابخ ومحلات تجارية', 'restaurants · hotels · bakeries', 'مطاعم · فنادق · مخابز')}
+    ${card(String(partners), 'Charity & compost partners', 'جمعيات وشركاء كمبوست', 'approved by the network', 'معتمدين من الشبكة')}
   </div>
-  <h2>Top rescuing kitchens</h2>
-  <div class="panel">${topRows || '<div class="row"><span>No completed pickups yet.</span></div>'}</div>
-  <h2>Latest rescues</h2>
-  <div class="panel">${rows || '<div class="row"><span>Nothing completed yet.</span></div>'}</div>
+  <h2 data-ar="أكتر المطابخ اللي أنقذت">Top rescuing kitchens</h2>
+  <div class="panel">${topRows || '<div class="row"><span data-ar="لسه مفيش تسليمات كاملة.">No completed pickups yet.</span></div>'}</div>
+  <h2 data-ar="آخر اللي اتنقذ">Latest rescues</h2>
+  <div class="panel">${rows || '<div class="row"><span data-ar="لسه مفيش حاجة اكتملت.">Nothing completed yet.</span></div>'}</div>
 </main>
-<footer class="wrap">Figures are computed live from completed handovers recorded in SufraGreen. A meal is counted as 2.5 kg of fresh surplus, and CO₂e as 2.4 kg avoided per kg diverted.</footer>
+<footer class="wrap" data-ar="الأرقام دي محسوبة لحظيًا من التسليمات اللي اكتملت في سفرة خضراء. الوجبة بتتحسب ٢٫٥ كجم فائض طازج، وCO₂e ٢٫٤ كجم انبعاثات اتجنّبت لكل كجم اتحوّل.">Figures are computed live from completed handovers recorded in SufraGreen. A meal is counted as 2.5 kg of fresh surplus, and CO₂e as 2.4 kg avoided per kg diverted.</footer>
+<script>(function(){var lang='en';try{lang=localStorage.getItem('sg_lang')==='ar'?'ar':'en';}catch(e){}
+var q=location.search;if(q.indexOf('lang=ar')>-1)lang='ar';else if(q.indexOf('lang=en')>-1)lang='en';
+if(lang!=='ar')return;var h=document.documentElement;h.lang='ar';h.dir='rtl';
+var els=document.querySelectorAll('[data-ar]');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute('data-ar');}
+var tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),tn;
+while((tn=tw.nextNode())){if(tn.nodeValue.indexOf(' kg')>-1)tn.nodeValue=tn.nodeValue.replace(/ kg/g,' كجم');}
+document.title='SufraGreen — الأثر المباشر';})();</script>
 </body></html>`;
 }
 

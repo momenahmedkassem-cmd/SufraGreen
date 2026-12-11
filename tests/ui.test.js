@@ -29,8 +29,8 @@ async function collectDataStrings(base, adminEmail, adminPassword) {
 function isData(text, dataStrings) {
   const t = text.trim();
   if (DATA_WORDS.includes(t)) return true;
-  // CO2 is written the same way inside an Arabic sentence
-  if (!/[A-Za-z]/.test(t.split('CO₂').join(''))) return true;
+  // CO2 and CO2e are written the same way inside an Arabic sentence
+  if (!/[A-Za-z]/.test(t.split('CO₂e').join('').split('CO₂').join(''))) return true;
   // an email address or a link is somebody's data, not interface text
   if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(t)) return true;
   if (/https?:\/\//.test(t)) return true;
@@ -148,6 +148,41 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
         await page.close();
       }
     }
+  }
+
+  // ---------- the public impact page is its own document, so it is checked separately ----------
+  for (const lang of ['ar', 'en']) {
+    await s.check('the public impact page in ' + (lang === 'ar' ? 'Arabic' : 'English') + ' fits a phone and follows the site language', async () => {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+      await page.evaluate((l) => { try { localStorage.setItem('sg_lang', l); } catch (e) {} }, lang);
+      await page.goto(base + '/impact', { waitUntil: 'networkidle2' });
+      await new Promise((r) => setTimeout(r, 500));
+      for (const w of WIDTHS) {
+        await page.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+        await new Promise((r) => setTimeout(r, 350));
+        const m = await page.evaluate(MEASURE);
+        ok(m.scrollWidth <= m.innerWidth + 1, w + 'px: page is ' + m.scrollWidth + ' wide but the screen is ' + m.innerWidth);
+      }
+      const body = await page.evaluate(() => document.body.innerText);
+      if (lang === 'ar') {
+        ok(/أكل اتنقذ/.test(body), 'Arabic heading is on screen');
+        ok(!/Food rescued/.test(body), 'English heading is gone');
+        const found = await page.evaluate(LATIN_SWEEP);
+        const leaks = found.filter((t) => !isData(t, dataStrings));
+        ok(leaks.length === 0, 'untranslated text: ' + JSON.stringify(leaks.slice(0, 10)));
+      } else {
+        ok(/Food rescued from commercial kitchens/.test(body), 'English heading is on screen');
+      }
+      if (shotDir && lang === 'ar') {
+        fs.mkdirSync(shotDir, { recursive: true });
+        await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+        await new Promise((r) => setTimeout(r, 300));
+        await page.screenshot({ path: path.join(shotDir, 'ar-impact-390.png'), fullPage: false });
+      }
+      await page.close();
+    });
   }
 
   await s.check('desktop 1280 px layout is intact', async () => {

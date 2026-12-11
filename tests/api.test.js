@@ -45,6 +45,14 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(js.status, 200, 'i18n.js');
   });
 
+  await s.check('the public impact page loads in English and carries its Arabic copy', async () => {
+    const r = await anon.get('/impact');
+    eq(r.status, 200, 'impact status');
+    includes(r.text, 'Food rescued from commercial kitchens', 'English heading');
+    includes(r.text, 'data-ar=', 'Arabic copy is in the page');
+    includes(r.text, 'أكل اتنقذ من مطابخ ومحلات تجارية', 'Arabic heading present');
+  });
+
   await s.check('the database file is never served over the web', async () => {
     const r = await anon.get('/data/sufragreen.db');
     notIncludes(r.buf.slice(0, 15).toString('latin1'), 'SQLite format 3', 'served bytes');
