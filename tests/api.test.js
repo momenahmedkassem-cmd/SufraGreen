@@ -330,6 +330,21 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(notOwner.status, 403, 'a partner cannot send a test push');
   });
 
+  await s.check('terms and privacy are real pages, in Arabic, linked from the public page', async () => {
+    const terms = await anon.get('/terms');
+    eq(terms.status, 200, 'terms');
+    includes(terms.text, 'شروط الاستخدام', 'terms title');
+    includes(terms.text, 'النقاط', 'terms covers the points programme');
+    const privacy = await anon.get('/privacy');
+    eq(privacy.status, 200, 'privacy');
+    includes(privacy.text, 'الخصوصية', 'privacy title');
+    includes(privacy.text, 'مين بيشوف إيه', 'privacy says who sees what');
+    const impact = await anon.get('/impact');
+    includes(impact.text, 'href="/terms"', 'the public page links the terms');
+    includes(impact.text, 'href="/privacy"', 'and the privacy page');
+    notIncludes(terms.text, 'momenahmedkassem@gmail.com', 'his email is not published on the terms page');
+  });
+
   await s.check('a wrong address answers 404 instead of pretending the page exists', async () => {
     const miss = await anon.get('/no-such-page-here');
     eq(miss.status, 404, 'an unknown page is a 404');

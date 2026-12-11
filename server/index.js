@@ -2268,6 +2268,7 @@ function publicImpactHtml() {
   <h2 data-ar="آخر اللي اتنقذ">Latest rescues</h2>
   <div class="panel">${rows || '<div class="row"><span data-ar="لسه مفيش حاجة اكتملت.">Nothing completed yet.</span></div>'}</div>
 </main>
+<footer class="wrap"><a href="/terms" data-ar="شروط الاستخدام">Terms</a> · <a href="/privacy" data-ar="الخصوصية">Privacy</a> · <a href="/" data-ar="الصفحة الرئيسية">Home</a></footer>
 <footer class="wrap" data-ar="الأرقام دي محسوبة لحظيًا من التسليمات اللي اكتملت في سفرة خضراء. الوجبة بتتحسب ٢٫٥ كجم فائض طازج، وCO₂e ٢٫٤ كجم انبعاثات اتجنّبت لكل كجم اتحوّل.">Figures are computed live from completed handovers recorded in SufraGreen. A meal is counted as 2.5 kg of fresh surplus, and CO₂e as 2.4 kg avoided per kg diverted.</footer>
 <script>(function(){var lang='ar';try{lang=localStorage.getItem('sg_lang')==='en'?'en':'ar';}catch(e){}
 var q=location.search;if(q.indexOf('lang=ar')>-1)lang='ar';else if(q.indexOf('lang=en')>-1)lang='en';
@@ -2383,6 +2384,62 @@ function serveStatic(req, res, url) {
   });
 }
 
+// الشروط والخصوصية — صفحتين عاديتين على السيرفر، بالعربي، من غير أي تتبّع.
+// النصوص دي صياغة مبسطة لحالة المنصة دلوقتي، ومش بديل عن مراجعة قانونية.
+const LEGAL_PAGES = {
+  terms: {
+    title: 'شروط الاستخدام',
+    intro: 'قواعد بسيطة للسفرة: مين بيعمل إيه، وإيه المسؤولية على مين.',
+    sections: [
+      ['المنصة إيه', 'سفرة خضراء بتوصّل فائض الطعام من المطابخ التجارية بالجمعيات والجامعين اللي بيستلموه. المنصة مجانية للمطابخ وللجمعيات، ومفيش أي فلوس بتتحوّل بينهم من خلالها.'],
+      ['مسؤولية المطبخ', 'المطبخ مسؤول عن صحة البيانات اللي بيكتبها: الكمية، النوع، معاد الاستهلاك، وإن الأكل سليم وآمن للتسليم وقت ما الشريك يوصله.'],
+      ['مسؤولية الشريك', 'الشريك مسؤول عن الاستلام في المعاد المتفق عليه، وعن تسجيل الاستلام من الموقع بعد ما يستلم فعليًا.'],
+      ['النقاط والمكافآت', 'النقاط بتتضاف للمطبخ لما الشريك يأكّد الاستلام. النقاط مكافآت رمزية، ملهاش قيمة نقدية، ومش قابلة للتحويل. لو حصل سوء استخدام، المنصة تقدر توقف الصرف أو تلغي نقاط اتحصلت بطريقة غلط.'],
+      ['مرحلة تجريبية', 'المنصة في مرحلة تجريبية. ممكن تتغيّر المميزات أو تتوقف مؤقتًا، وأي تغيير مهم في الشروط بيظهر على الصفحة دي.'],
+      ['تواصل', 'لو عندك سؤال أو اعتراض، ابعت من صفحة «محتاج الكود؟» في الموقع، وبتوصل لصاحب المنصة.']
+    ]
+  },
+  privacy: {
+    title: 'الخصوصية',
+    intro: 'إيه اللي بنجمعه، مين بيشوفه، وقد إيه بنحفظه.',
+    sections: [
+      ['اللي بنجمعه', 'اسم المطبخ أو الجمعية، رقم التليفون، المنطقة أو العنوان اللي بيكتبه المستخدم بنفسه، تفاصيل الاستلام (الكمية والنوع ومعاد الاستهلاك)، وسجل التسليمات والنقاط. مفيش تتبّع إعلاني ولا بيع بيانات.'],
+      ['مين بيشوف إيه', 'المطبخ بيشوف طلباته هو بس. الشريك بيشوف اسم المطبخ والكمية والعنوان وقت الاستلام. صاحب المنصة بيشوف كل حاجة لأنه بيدير التشغيل. أي زائر تاني مش بيشوف أرقام التليفون ولا العناوين.'],
+      ['التخزين والنسخ', 'البيانات محفوظة على سيرفر الاستضافة، وفيه نسخة احتياطية يومية بتتعمل تلقائيًا على نفس الاستضافة.'],
+      ['الأمان', 'كلمات السر متخزنة مشفّرة (هاش) ومش بتظهر لأي حد. الجلسات بتنتهي بعد فترة خمول.'],
+      ['حقوقك', 'تقدر تطلب تعديل أو مسح بيانات مطبخك أو جمعيتك، عن طريق صاحب المنصة من صفحة «محتاج الكود؟».'],
+      ['الإشعارات', 'لو فعّلت إشعارات الموبايل، بنستخدمها بس لتنبيهات الاستلام والحالة. تقدر توقفها من نفس الجهاز في أي وقت.']
+    ]
+  }
+};
+
+function legalPageHtml(kind) {
+  const page = LEGAL_PAGES[kind];
+  if (!page) return null;
+  const body = page.sections.map(([h, t]) => `<h2>${escapeHtml(h)}</h2><p>${escapeHtml(t)}</p>`).join('\n');
+  return `<!doctype html><html lang="ar" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${escapeHtml(page.title)} · SufraGreen</title>
+<style>
+:root{--green:#065f46;--ink:#1c1917;--paper:#fdfbf7;--line:#e7e5e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.9}
+.hero{background:var(--green);color:#fff;padding:26px 20px}
+.wrap{max-width:620px;margin:0 auto}
+h1{margin:0 0 4px;font-size:20px}
+h2{margin:18px 0 4px;font-size:15px;color:var(--green)}
+p{margin:0 0 10px;font-size:14px}
+.hero p{margin:0;font-size:13px;opacity:.92}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:16px 0}
+a{color:var(--green)}
+.links{padding:6px 0 26px;font-size:13px}
+</style></head><body>
+<div class="hero"><div class="wrap"><h1>${escapeHtml(page.title)}</h1><p>${escapeHtml(page.intro)}</p></div></div>
+<div class="wrap"><div class="card">${body}</div>
+<div class="links"><a href="/">الصفحة الرئيسية</a> · <a href="/terms">شروط الاستخدام</a> · <a href="/privacy">الخصوصية</a></div>
+</div></body></html>`;
+}
+
 // صفحة ٤٠٤ بالعربي — نفس شكل الموقع، وفيها طريق راجع للصفحة الرئيسية
 function notFoundPage(req, res) {
   const html = `<!doctype html><html lang="ar" dir="rtl"><head>
@@ -2406,6 +2463,7 @@ a.btn{display:inline-block;background:var(--green);color:#fff;text-decoration:no
 <p>الرابط اللي جربته: <span dir="ltr" style="font-family:monospace">${escapeHtml(String(req.url || '').slice(0, 120))}</span></p>
 <p><a class="btn" href="/">افتح الصفحة الرئيسية</a></p>
 <p class="muted">This page does not exist. <a href="/">Go to the home page</a>.</p>
+<p class="muted"><a href="/terms">شروط الاستخدام</a> · <a href="/privacy">الخصوصية</a></p>
 </div></div></body></html>`;
   res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(req.method === 'HEAD' ? undefined : html);
@@ -2678,6 +2736,11 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'GET' && req.method !== 'HEAD' && url.pathname.startsWith('/api/') && !sameOrigin(req)) {
       return json(res, 403, { error: 'Cross-site request blocked.' });
+    }
+    if (url.pathname === '/terms' || url.pathname === '/privacy') {
+      const html = legalPageHtml(url.pathname.slice(1));
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(html);
     }
     if (url.pathname === '/impact') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
