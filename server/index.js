@@ -986,11 +986,25 @@ async function api(req, res, url) {
   // النسخ التلقائية على نفس القرص، فالتنزيل ده هو اللي يخلي نسخة بره السيرفر
   if (method === 'GET' && p === 'admin/backup/download') {
     need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
-    let newest = null;
+    // Automatic copies are single files in data/backups; a manual `npm run backup`
+    // makes a dated folder in backups/. Download whichever of the two is newest.
+    const found = [];
+    const consider = (file) => {
+      try {
+        const st = fs.statSync(file);
+        if (st.isFile() && st.size > 0) found.push({ file, mtime: st.mtimeMs });
+      } catch { /* missing or unreadable: skip */ }
+    };
     try {
-      const files = fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).sort();
-      newest = files.length ? path.join(BACKUP_DIR, files[files.length - 1]) : null;
-    } catch { newest = null; }
+      for (const f of fs.readdirSync(BACKUP_DIR)) if (/^sufragreen-.*\.db$/.test(f)) consider(path.join(BACKUP_DIR, f));
+    } catch { /* no automatic backups yet */ }
+    try {
+      for (const d of fs.readdirSync(MANUAL_BACKUP_DIR)) {
+        if (/^sufragreen-/.test(d)) consider(path.join(MANUAL_BACKUP_DIR, d, 'sufragreen.db'));
+      }
+    } catch { /* no manual backups yet */ }
+    found.sort((a, b) => a.mtime - b.mtime);
+    const newest = found.length ? found[found.length - 1].file : null;
     need(!!newest, 'No backup yet. One is made automatically within a minute of starting.', 404);
     const buf = fs.readFileSync(newest);
     res.writeHead(200, {
@@ -1567,6 +1581,9 @@ function serveStatic(req, res, url) {
 // نسخة يومية جوه data/backups بتشيل آخر 7 نسخ. النسخة اليدوية (npm run backup)
 // لسه مهمة عشان تتحفظ بره السيرفر — النسخة التلقائية على نفس القرص.
 const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+// النسخ اليدوية (npm run backup) بتتحفظ في مجلد backups/ جوه المشروع،
+// مش في data/backups. زرار التنزيل لازم يشوف الاتنين.
+const MANUAL_BACKUP_DIR = path.join(__dirname, '..', 'backups');
 const BACKUP_HOURS = Math.max(1, Number(process.env.SG_BACKUP_HOURS || 24));
 const BACKUP_KEEP = Math.max(1, Number(process.env.SG_BACKUP_KEEP || 7));
 

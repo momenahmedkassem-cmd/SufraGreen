@@ -1,0 +1,166 @@
+'use strict';
+// Browser checks: the kitchen sign-in gate, no sideways scrolling at phone
+// widths, and no English left on screen when the site is in Arabic.
+const fs = require('node:fs');
+const path = require('node:path');
+const { suite, ok, eq, client } = require('./lib');
+
+const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
+const WIDTHS = [320, 360, 390];
+const SHOTS = process.env.SG_SHOT_DIR || '';
+
+// Symbols and language labels that are legitimately not translated.
+const DATA_WORDS = ['SufraGreen', 'QR', 'CSV', 'PIN', 'CO₂', 'EN', 'ع'];
+
+async function collectDataStrings(base, adminEmail, adminPassword) {
+  const c = client(base);
+  await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+  const b = await c.get('/api/bootstrap');
+  const out = [];
+  (function walk(v) {
+    if (v == null) return;
+    if (typeof v === 'string') { if (v.trim()) out.push(v.trim()); return; }
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (typeof v === 'object') return Object.values(v).forEach(walk);
+  })(b.json);
+  return out;
+}
+
+function isData(text, dataStrings) {
+  const t = text.trim();
+  if (DATA_WORDS.includes(t)) return true;
+  // CO2 is written the same way inside an Arabic sentence
+  if (!/[A-Za-z]/.test(t.split('CO₂').join(''))) return true;
+  // an email address or a link is somebody's data, not interface text
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(t)) return true;
+  if (/https?:\/\//.test(t)) return true;
+  return dataStrings.some((d) => d.length > 2 && (t.indexOf(d) !== -1 || d.indexOf(t) !== -1));
+}
+
+const LATIN_SWEEP = () => {
+  const skip = /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|INPUT|SELECT|OPTION|CODE|PRE)$/;
+  const out = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  let n;
+  while ((n = walker.nextNode())) {
+    const el = n.parentElement;
+    if (!el || skip.test(el.tagName)) continue;
+    const text = (n.nodeValue || '').replace(/\s+/g, ' ').trim();
+    if (!text || !/[A-Za-z]/.test(text)) continue;
+    const st = window.getComputedStyle(el);
+    if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+    if (!el.getClientRects().length) continue;
+    out.push(text);
+  }
+  return out;
+};
+
+const MEASURE = () => ({
+  scrollWidth: Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0),
+  innerWidth: window.innerWidth,
+  scrollHeight: document.documentElement.scrollHeight
+});
+
+async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
+  const s = suite('ui (browser: Arabic, English, phone widths)');
+  const puppeteer = require('puppeteer-core');
+  const browser = await puppeteer.launch({
+    executablePath: CHROME,
+    headless: 'new',
+    args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--hide-scrollbars']
+  });
+
+  const dataStrings = await collectDataStrings(base, adminEmail, adminPassword);
+
+  const sessions = {};
+  for (const [role, pathName, body] of [
+    ['fighter', '/api/auth/fighter', { code: '48291' }],
+    ['leader', '/api/auth/leader', { code: '20455' }],
+    ['admin', '/api/auth/admin', { email: adminEmail, password: adminPassword }]
+  ]) {
+    const c = client(base);
+    const r = await c.post(pathName, body);
+    if (r.status !== 200) throw new Error('could not sign in as ' + role + ' for the UI checks: ' + r.text.slice(0, 120));
+    sessions[role] = c.cookie().replace(/^sg_sid=/, '');
+  }
+
+  async function open(role, lang) {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await page.evaluate((l) => { try { localStorage.setItem('sg_lang', l); } catch (e) {} }, lang);
+    if (sessions[role]) await page.setCookie({ name: 'sg_sid', value: sessions[role], url: base });
+    else await page.deleteCookie({ name: 'sg_sid', url: base });
+    await page.reload({ waitUntil: 'networkidle2' });
+    await new Promise((r) => setTimeout(r, 1400));
+    return page;
+  }
+
+  // ---------- the sign-in gate, driven like a person would ----------
+  await s.check('a kitchen signs in through the code gate on screen', async () => {
+    const page = await open('anon', 'ar');
+    await page.evaluate(() => { if (typeof selectMode === 'function') selectMode('fighter'); });
+    await new Promise((r) => setTimeout(r, 600));
+    const hasGate = await page.evaluate(() => !!document.getElementById('sgGate'));
+    ok(hasGate, 'gate is shown when signed out');
+    await page.type('#sgGateForm input[name="code"]', '48291');
+    await Promise.all([
+      page.waitForFunction(() => !document.getElementById('sgGate'), { timeout: 8000 }).catch(() => {}),
+      page.evaluate(() => document.getElementById('sgGateForm').requestSubmit())
+    ]);
+    await new Promise((r) => setTimeout(r, 1200));
+    const gateGone = await page.evaluate(() => !document.getElementById('sgGate'));
+    ok(gateGone, 'gate disappears after a valid code');
+    const body = await page.evaluate(() => document.body.innerText);
+    ok(/El-Maadi Artisan Bakery/.test(body), 'the kitchen dashboard is on screen after signing in');
+    await page.close();
+  });
+
+  // ---------- width and language sweeps ----------
+  for (const role of ['anon', 'fighter', 'leader', 'admin']) {
+    for (const lang of ['ar', 'en']) {
+      const label = (lang === 'ar' ? 'Arabic' : 'English') + ' ' + (role === 'anon' ? 'visitor' : role);
+      let page = null;
+      await s.check(label + ': no sideways scrolling at 320, 360 and 390 px', async () => {
+        page = await open(role, lang);
+        for (const w of WIDTHS) {
+          await page.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+          await new Promise((r) => setTimeout(r, 500));
+          const m = await page.evaluate(MEASURE);
+          ok(m.scrollWidth <= m.innerWidth + 1, w + 'px: page is ' + m.scrollWidth + ' wide but the screen is ' + m.innerWidth);
+        }
+      });
+      if (lang === 'ar') {
+        await s.check(label + ': no English left in the interface', async () => {
+          if (!page) { page = await open(role, lang); await page.setViewport({ width: 390, height: 844, isMobile: true }); }
+          const found = await page.evaluate(LATIN_SWEEP);
+          const leaks = found.filter((t) => !isData(t, dataStrings));
+          ok(leaks.length === 0, 'untranslated text: ' + JSON.stringify(leaks.slice(0, 12)));
+        });
+      }
+      if (page) {
+        if (shotDir && lang === 'ar' && (role === 'admin' || role === 'anon')) {
+          fs.mkdirSync(shotDir, { recursive: true });
+          await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+          await new Promise((r) => setTimeout(r, 400));
+          await page.screenshot({ path: path.join(shotDir, 'ar-' + role + '-390.png'), fullPage: false });
+        }
+        await page.close();
+      }
+    }
+  }
+
+  await s.check('desktop 1280 px layout is intact', async () => {
+    const page = await open('admin', 'ar');
+    await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });
+    await new Promise((r) => setTimeout(r, 600));
+    const m = await page.evaluate(MEASURE);
+    ok(m.scrollWidth <= m.innerWidth + 1, 'page is ' + m.scrollWidth + ' wide on a ' + m.innerWidth + ' screen');
+    await page.close();
+  });
+
+  await browser.close();
+  return s;
+}
+
+module.exports = { uiSuite };

@@ -597,7 +597,18 @@
       'html[dir="rtl"] #handoverModal{left:auto;right:0;width:100vw}',
       // ٣) زينة الطعام الطايرة في الهيدر بتطلع جزء بره الشاشة على الموبايل الصغير،
       //    فالصفحة كانت تتحرك ٢ بكسل يمين وشمال. بنقص الزيادة من غير ما نخفي الزينة.
-      'html,body{overflow-x:clip}'
+      'html,body{overflow-x:clip}',
+      // ٤) صف الهيدر على الموبايل كان أعرض من الشاشة: ٣٦٢ بكسل للزائر و٤٠٨ للمطبخ
+      //    أو الجمعية المسجّلة، فزرار الإشعارات كان بيطلع بره الشاشة خالص على أي
+      //    موبايل أقل من ٤٠٨ بكسل. بنضيّق المسافات تحت ٤٣٠ بكسل بس، من غير ما
+      //    نغيّر أي حاجة في الشاشات الأكبر ولا نخفي أي زرار.
+      '@media (max-width:430px){' +
+        'header>div{padding-left:.5rem;padding-right:.5rem;gap:.25rem}' +
+        'header>div>button:first-child>div{width:1.9rem;height:1.9rem}' +
+        'header>div>button:first-child>span{font-size:.95rem}' +
+        '#topQuickBar{gap:.25rem;min-width:0}' +
+        '#topQuickBar>*{padding-left:.25rem;padding-right:.25rem}' +
+      '}'
     ].join('\n');
     document.head.appendChild(s);
   }

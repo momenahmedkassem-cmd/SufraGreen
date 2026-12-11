@@ -1,0 +1,369 @@
+'use strict';
+// Server-side checks: auth, roles, the whole shipment lifecycle, capacity,
+// rate limiting, CSV exports, audit log, backups, and the empty-database start.
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { suite, ok, eq, includes, notIncludes, client, startServer, makeBackup, makePng } = require('./lib');
+
+const PKG_VERSION = require('../package.json').version;
+const KITCHEN = { code: '48291', name: 'El-Maadi Artisan Bakery' }; // F-101
+const CHARITY = { code: '20455', name: 'Mahmoud Abdelrahman' };     // L-002
+const COMPOST = { code: '30912' };                                   // L-003
+
+function futureIso(hours) { return new Date(Date.now() + hours * 3600e3).toISOString(); }
+
+async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
+  const s = suite('api (seeded database)');
+  const anon = client(base);
+  const fighter = client(base);
+  const leader = client(base);
+  const admin = client(base);
+  const state = {};
+
+  // ---------- health, static pages, and the web surface ----------
+  await s.check('health reports ok, database ok, writable data dir, current version', async () => {
+    const r = await anon.get('/api/health');
+    eq(r.status, 200, 'health status');
+    eq(r.json.ok, true, 'ok');
+    eq(r.json.database, 'ok', 'database');
+    eq(r.json.dataDirWritable, true, 'dataDirWritable');
+    eq(r.json.version, PKG_VERSION, 'version');
+    eq(r.json.adminPasswordIsPlaceholder, false, 'placeholder password');
+  });
+
+  await s.check('landing page and status page load', async () => {
+    const home = await anon.get('/');
+    eq(home.status, 200, 'landing status');
+    includes(home.text, 'SufraGreen', 'landing body');
+    const st = await anon.get('/status');
+    eq(st.status, 200, 'status page');
+    includes(st.text, 'SufraGreen', 'status page body');
+    const api = await anon.get('/api/status');
+    eq(api.status, 200, 'status api');
+    eq(api.json.version, PKG_VERSION, 'status api version');
+    const js = await anon.get('/public/js/i18n.js');
+    eq(js.status, 200, 'i18n.js');
+  });
+
+  await s.check('the database file is never served over the web', async () => {
+    const r = await anon.get('/data/sufragreen.db');
+    notIncludes(r.buf.slice(0, 15).toString('latin1'), 'SQLite format 3', 'served bytes');
+  });
+
+  await s.check('a cross-site POST is refused', async () => {
+    const r = await anon.req('POST', '/api/auth/fighter', { code: KITCHEN.code }, { origin: 'https://evil.example' });
+    eq(r.status, 403, 'cross-site status');
+  });
+
+  // ---------- anonymous visitor ----------
+  await s.check('an anonymous visitor gets no session and sees the public data', async () => {
+    const r = await anon.get('/api/bootstrap');
+    eq(r.status, 200, 'bootstrap status');
+    eq(r.json.session, null, 'session');
+    eq(r.json.fighters.length, 6, 'kitchen count');
+    ok(r.json.metrics && typeof r.json.metrics === 'object', 'metrics present');
+  });
+
+  await s.check('partner codes are masked for anonymous visitors', async () => {
+    const r = await anon.get('/api/bootstrap');
+    const codes = r.json.leaders.map((l) => String(l.code));
+    ok(codes.every((c) => !/^\d{5}$/.test(c)), 'no raw 5-digit partner code in public payload: ' + codes.join(','));
+  });
+
+  await s.check('sending food while signed out is refused', async () => {
+    const r = await anon.post('/api/donations', { leaderCode: CHARITY.code, itemsDesc: 'x', weightKg: 5 });
+    eq(r.status, 403, 'anonymous send');
+  });
+
+  // ---------- kitchen sign-in ----------
+  await s.check('a wrong kitchen code is refused with a clear message', async () => {
+    const r = await anon.post('/api/auth/fighter', { code: '00000' });
+    eq(r.status, 404, 'wrong code status');
+    includes(r.json.error, 'kitchen code', 'message');
+  });
+
+  await s.check('a real kitchen code signs in and the session cookie is HttpOnly', async () => {
+    const r = await fighter.post('/api/auth/fighter', { code: KITCHEN.code });
+    eq(r.status, 200, 'sign-in status');
+    eq(r.json.session.role, 'fighter', 'role');
+    eq(r.json.session.fighter.name, KITCHEN.name, 'kitchen name');
+    const cookie = r.setCookies.join(' ');
+    includes(cookie, 'HttpOnly', 'cookie flags');
+    includes(cookie, 'SameSite', 'cookie flags');
+    ok(fighter.cookie().startsWith('sg_sid='), 'cookie stored');
+  });
+
+  // ---------- sending a shipment ----------
+  await s.check('a shipment with no description is refused', async () => {
+    const r = await fighter.post('/api/donations', { leaderCode: CHARITY.code, weightKg: 5, useBy: futureIso(6) });
+    eq(r.status, 400, 'status');
+    includes(r.json.error, 'food', 'message');
+  });
+
+  await s.check('a shipment with zero weight is refused', async () => {
+    const r = await fighter.post('/api/donations', { leaderCode: CHARITY.code, itemsDesc: 'Bread', weightKg: 0, useBy: futureIso(6) });
+    eq(r.status, 400, 'status');
+  });
+
+  await s.check('a use-by time in the past is refused', async () => {
+    const r = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Bread', weightKg: 4, useBy: new Date(Date.now() - 3600e3).toISOString()
+    });
+    eq(r.status, 400, 'status');
+    includes(r.json.error, 'use-by', 'message');
+  });
+
+  await s.check('a valid shipment is created as Pending Pickup with a PIN', async () => {
+    const r = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code,
+      itemsDesc: 'Fresh bread and pastries',
+      weightKg: 12,
+      stream: 'fresh',
+      useBy: futureIso(6),
+      safetyOk: true,
+      allergens: ['gluten', 'dairy'],
+      dietary: ['halal']
+    });
+    eq(r.status, 201, 'status');
+    const d = r.json.donation;
+    ok(/^DON-\d+$/.test(d.id), 'donation id: ' + d.id);
+    eq(d.status, 'Pending Pickup', 'status');
+    ok(/^\d{4}$/.test(String(d.pin)), 'pin is 4 digits');
+    eq(d.weightKg, 12, 'weight');
+    state.donation = d.id;
+  });
+
+  // ---------- partner side: capacity, accept, messages ----------
+  await s.check('a partner code signs in as leader', async () => {
+    const r = await leader.post('/api/auth/leader', { code: CHARITY.code });
+    eq(r.status, 200, 'status');
+    eq(r.json.session.role, 'leader', 'role');
+  });
+
+  await s.check('a partner cannot sign in with a kitchen code', async () => {
+    const c = client(base);
+    const r = await c.post('/api/auth/leader', { code: KITCHEN.code });
+    eq(r.status, 404, 'status');
+  });
+
+  await s.check('the daily capacity guard refuses a shipment over the limit', async () => {
+    const set = await leader.post('/api/capacity', { kg: 1 });
+    eq(set.status, 200, 'capacity set');
+    const r = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Too much food', weightKg: 5, useBy: futureIso(6)
+    });
+    eq(r.status, 409, 'over capacity status');
+    includes(r.json.error, 'capacity', 'message');
+    const clear = await leader.post('/api/capacity', { kg: 0 });
+    eq(clear.status, 200, 'capacity cleared');
+  });
+
+  await s.check('an out-of-range capacity value is refused', async () => {
+    const r = await leader.post('/api/capacity', { kg: 999999 });
+    eq(r.status, 400, 'status');
+  });
+
+  await s.check('a partner accepts the pickup with a window', async () => {
+    const r = await leader.post('/api/donations/' + state.donation + '/accept', { eta: '6:00 - 8:00 PM' });
+    eq(r.status, 200, 'status');
+    eq(r.json.donation.status, 'Accepted', 'status');
+    eq(r.json.donation.eta, '6:00 - 8:00 PM', 'eta');
+  });
+
+  await s.check('accepting the same pickup twice is refused', async () => {
+    const r = await leader.post('/api/donations/' + state.donation + '/accept', { eta: '7 PM' });
+    eq(r.status, 400, 'status');
+  });
+
+  await s.check('the two sides can message each other on a shipment', async () => {
+    const empty = await fighter.post('/api/donations/' + state.donation + '/messages', { body: '   ' });
+    eq(empty.status, 400, 'empty message');
+    const sent = await fighter.post('/api/donations/' + state.donation + '/messages', { body: 'Ask for Chef Hany at the back door.' });
+    eq(sent.status, 201, 'send status');
+    const seen = await leader.get('/api/donations/' + state.donation + '/messages');
+    eq(seen.status, 200, 'read status');
+    ok(seen.json.messages.some((m) => /Chef Hany/.test(m.body)), 'partner can read the message');
+  });
+
+  await s.check('a stranger cannot read a shipment conversation', async () => {
+    const other = client(base);
+    await other.post('/api/auth/leader', { code: COMPOST.code });
+    const r = await other.get('/api/donations/' + state.donation + '/messages');
+    eq(r.status, 403, 'status');
+  });
+
+  await s.check('the handover is confirmed with a photo and the proof is served', async () => {
+    const png = makePng(64);
+    ok(png.length > 512, 'test photo is over the 512-byte floor (' + png.length + ' bytes)');
+    const done = await fighter.post('/api/donations/' + state.donation + '/complete', { proof: 'data:image/png;base64,' + png.toString('base64') });
+    eq(done.status, 200, 'status');
+    eq(done.json.donation.status, 'Completed', 'status');
+    ok(done.json.donation.proof, 'proof recorded');
+    const img = await fighter.get('/api/donations/' + state.donation + '/proof');
+    eq(img.status, 200, 'proof status');
+    includes(img.headers.get('content-type'), 'image/png', 'proof content type');
+    const anonImg = await anon.get('/api/donations/' + state.donation + '/proof');
+    eq(anonImg.status, 403, 'anonymous proof access');
+  });
+
+  await s.check('a text file renamed as a photo is refused', async () => {
+    const r = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Rolls', weightKg: 3, useBy: futureIso(5)
+    });
+    eq(r.status, 201, 'donation created');
+    const fake = await fighter.post('/api/donations/' + r.json.donation.id + '/complete', {
+      proof: 'data:image/png;base64,' + Buffer.from('this is not really a png, just text pretending').toString('base64')
+    });
+    eq(fake.status, 400, 'status');
+    state.second = r.json.donation.id;
+  });
+
+  await s.check('a partner can decline with a reason', async () => {
+    const r = await leader.post('/api/donations/' + state.second + '/decline', { reason: 'No van available tonight' });
+    eq(r.status, 200, 'status');
+    eq(r.json.donation.status, 'Declined', 'status');
+    eq(r.json.donation.declineReason, 'No van available tonight', 'reason');
+  });
+
+  await s.check('an offer past its use-by time cannot be accepted', async () => {
+    const made = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Rice trays', weightKg: 6, useBy: futureIso(3)
+    });
+    eq(made.status, 201, 'donation created');
+    const id = made.json.donation.id;
+    const db = new DatabaseSync(path.join(dataDir, 'sufragreen.db'));
+    db.prepare('UPDATE donations SET use_by = ? WHERE id = ?').run(new Date(Date.now() - 3600e3).toISOString(), id);
+    db.close();
+    const r = await leader.post('/api/donations/' + id + '/accept', { eta: '8 PM' });
+    eq(r.status, 409, 'status');
+    includes(r.json.error, 'use-by', 'message');
+  });
+
+  // ---------- admin ----------
+  await s.check('a wrong admin password is refused', async () => {
+    const r = await admin.post('/api/auth/admin', { email: adminEmail, password: 'definitely-wrong' });
+    eq(r.status, 401, 'status');
+  });
+
+  await s.check('the admin signs in and sees the master dashboard', async () => {
+    const r = await admin.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(r.status, 200, 'status');
+    eq(r.json.session.role, 'admin', 'role');
+    eq(r.json.isMasterLoggedIn, true, 'master');
+    eq(r.json.warnings.adminPasswordIsPlaceholder, false, 'placeholder warning');
+  });
+
+  await s.check('a kitchen session cannot read the audit log', async () => {
+    const r = await fighter.get('/api/admin/audit');
+    eq(r.status, 403, 'status');
+  });
+
+  await s.check('the audit log records what happened', async () => {
+    const r = await admin.get('/api/admin/audit');
+    eq(r.status, 200, 'status');
+    const actions = r.json.entries.map((e) => e.action);
+    for (const a of ['admin.login', 'donation.created', 'donation.accepted', 'donation.completed', 'donation.declined']) {
+      ok(actions.includes(a), 'audit has ' + a);
+    }
+  });
+
+  await s.check('the CSV exports download with an Excel-friendly BOM', async () => {
+    const ship = await admin.get('/api/admin/export.csv');
+    eq(ship.status, 200, 'shipments export');
+    includes(ship.headers.get('content-type'), 'text/csv', 'content type');
+    eq(ship.buf.slice(0, 3).toString('hex'), 'efbbbf', 'utf-8 BOM');
+    includes(ship.text, 'shipment', 'header row');
+    const kits = await admin.get('/api/admin/export-fighters.csv');
+    eq(kits.status, 200, 'kitchens export');
+    includes(kits.text, KITCHEN.name, 'kitchen row');
+    const partners = await admin.get('/api/admin/export-leaders.csv');
+    eq(partners.status, 200, 'partners export');
+    const anonExport = await anon.get('/api/admin/export.csv');
+    eq(anonExport.status, 403, 'anonymous export');
+  });
+
+  await s.check('a backup can be downloaded as a real database file', async () => {
+    await makeBackup(dataDir);
+    const r = await admin.get('/api/admin/backup/download');
+    eq(r.status, 200, 'status');
+    includes(r.headers.get('content-type'), 'sqlite', 'content type');
+    includes(r.buf.slice(0, 15).toString('latin1'), 'SQLite format 3', 'file header');
+    const anonBackup = await anon.get('/api/admin/backup/download');
+    eq(anonBackup.status, 403, 'anonymous backup');
+  });
+
+  await s.check('signing out ends the session', async () => {
+    const out = await admin.post('/api/auth/logout');
+    eq(out.status, 200, 'logout status');
+    const after = await admin.get('/api/admin/audit');
+    eq(after.status, 403, 'audit after logout');
+  });
+
+  await s.check('sign out of other devices keeps the current one', async () => {
+    const c = client(base);
+    await c.post('/api/auth/leader', { code: CHARITY.code });
+    const r = await c.post('/api/auth/logout-all');
+    eq(r.status, 200, 'status');
+    const still = await c.get('/api/capacity');
+    eq(still.status, 200, 'still signed in');
+  });
+
+  return s;
+}
+
+async function emptySuite({ base, adminEmail, adminPassword }) {
+  const s = suite('api (brand new empty database)');
+  const anon = client(base);
+
+  await s.check('a brand new install is healthy with no data at all', async () => {
+    const r = await anon.get('/api/health');
+    eq(r.status, 200, 'health');
+    eq(r.json.database, 'ok', 'database');
+    const b = await anon.get('/api/bootstrap');
+    eq(b.status, 200, 'bootstrap');
+    eq(b.json.fighters.length, 0, 'kitchens');
+    eq(b.json.donations.length, 0, 'shipments');
+  });
+
+  await s.check('a wrong code on an empty install is refused, not a crash', async () => {
+    const r = await anon.post('/api/auth/fighter', { code: '12345' });
+    eq(r.status, 404, 'status');
+  });
+
+  await s.check('the owner account works on a fresh install', async () => {
+    const admin = client(base);
+    const r = await admin.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(r.status, 200, 'status');
+    eq(r.json.session.role, 'admin', 'role');
+    const b = await admin.get('/api/bootstrap');
+    eq(b.json.warnings.adminPasswordIsPlaceholder, false, 'placeholder warning');
+  });
+
+  await s.check('a system reset needs the admin password', async () => {
+    const admin = client(base);
+    await admin.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    const wrong = await admin.post('/api/admin/reset', { password: 'nope' });
+    eq(wrong.status, 403, 'wrong password');
+    const right = await admin.post('/api/admin/reset', { password: adminPassword });
+    eq(right.status, 200, 'reset');
+    eq(right.json.wiped.kitchens, 0, 'wiped kitchens');
+    eq(right.json.session.role, 'admin', 'still signed in after reset');
+  });
+
+  await s.check('repeated wrong passwords are rate limited', async () => {
+    const c = client(base);
+    let last = 0;
+    for (let i = 0; i < 12; i++) {
+      const r = await c.post('/api/auth/admin', { email: adminEmail, password: 'wrong-' + i });
+      last = r.status;
+      if (r.status === 429) break;
+    }
+    eq(last, 429, 'blocked after repeated failures');
+    const evenCorrect = await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(evenCorrect.status, 429, 'still blocked with the right password');
+  });
+
+  return s;
+}
+
+module.exports = { seededSuite, emptySuite };

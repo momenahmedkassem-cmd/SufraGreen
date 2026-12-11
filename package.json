@@ -1,6 +1,6 @@
 {
   "name": "sufragreen-live",
-  "version": "1.19.7",
+  "version": "1.19.8",
   "private": true,
   "description": "SufraGreen — food-rescue platform for commercial kitchens (restaurants, hotels, bakeries, catering)",
   "main": "server/index.js",
@@ -18,7 +18,11 @@
     "restore": "node --no-warnings server/backup.js --restore",
     "healthcheck": "node --no-warnings server/healthcheck.js",
     "wipe": "node --no-warnings server/admin.js wipe",
-    "smoke": "node --no-warnings scripts/smoke.js"
+    "smoke": "node --no-warnings scripts/smoke.js",
+    "test": "node --no-warnings tests/run.js"
   },
-  "dependencies": {}
+  "dependencies": {},
+  "devDependencies": {
+    "puppeteer-core": "^23.11.1"
+  }
 }
