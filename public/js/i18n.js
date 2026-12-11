@@ -17,7 +17,7 @@
     'Download newest backup': 'نزّل أحدث نسخة',
     'No backup yet. The first one is made within a minute of the server starting.': 'مفيش نسخة لسه. أول نسخة بتتعمل بعد دقيقة من تشغيل السيرفر.',
     'Account security': 'أمان الحساب',
-    'Change the Master Admin password and sign out every other device.': 'غيّر كلمة سر الأدمن الرئيسي واقفل أي جهاز تاني.',
+    'Change the Master Admin password and sign out every other device.': 'غيّر كلمة سر الأدمن واقفل أي جهاز تاني.',
     'Current password': 'كلمة السر الحالية',
     'New password (10+ chars)': 'كلمة سر جديدة (١٠ حروف على الأقل)',
     'Change password': 'تغيير كلمة السر',
@@ -94,7 +94,7 @@
     'Rescue Fresh Food & Compost Scraps': 'أنقذ الأكل الطازج وبواقي الخضار',
     '🍎 Fresh meals → Charity \u00a0•\u00a0 🍌 Spoiled scraps → Organic Compost': '🍎 أكل طازج → جمعيات \u00a0•\u00a0 🍌 بواقي → كمبوست عضوي',
     'Motion: On': 'الحركة: مفعّلة', 'Motion: Off': 'الحركة: موقوفة',
-    "I'm a Fighter": 'أنا مطبخ', "I'm a Leader": 'أنا جمعية', 'Master Admin': 'أدمن المنصة',
+    "I'm a Fighter": 'أنا مطبخ', "I'm a Leader": 'أنا جمعية', 'Master Admin': 'أدمن',
     'Restaurants • Hotels • Bakeries — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
     'Restaurants • Homes • Hotels — Enter 5-digit Leader code & send location': 'مطاعم • فنادق • مخابز — اكتب كود الجمعية وابعت الموقع',
     'Charity or Compost Leader — Open inbox, view map location & collect': 'جمعية أو كمبوست — افتح الوارد، شوف الموقع، واستلم',
@@ -148,13 +148,17 @@
     /* ---------- الجمعية ---------- */
     'Apply as New Leader': 'طلب انضمام كجمعية',
     'Switch Leader (5-Digit Code)': 'تغيير الجمعية (كود ٥ أرقام)',
-    'Master Admin Login': 'دخول أدمن المنصة',
+    'Master Admin Login': 'دخول الأدمن',
     'Password': 'كلمة السر', 'Email': 'الإيميل', 'Name': 'الاسم', 'Phone Number': 'رقم الموبايل',
     'Your Full Name': 'اسمك بالكامل',
     'Charity or Compost Facility Name': 'اسم الجمعية أو منشأة الكمبوست',
     'Submit Leader Request': 'ابعت طلب الانضمام',
-    'Reviewed by Master Leader': 'بيتراجع من أدمن المنصة',
+    'Reviewed by Master Leader': 'بيتراجع من',
     '✓ Submitted! Master Admin can now approve it.': '✓ تم الإرسال! الأدمن هيراجعه.',
+    'Sent to Master Leader Momen Ahmed Kassem!': 'اتبعت للأدمن مؤمن أحمد قاسم!',
+    'Sign in as Master Admin to reset the system.': 'ادخل كأدمن عشان تصفّر النظام.',
+    'Only the account owner can do that.': 'صاحب الحساب بس اللي يعمل كده.',
+    'Only an admin can do that.': 'الأدمن بس اللي يعمل كده.',
     'No pending requests.': 'مفيش طلبات معلقة.',
     'Approve & Issue 5-Digit Code': 'اعتمد واصدر كود', 'Reject': 'رفض',
     'Pickup requests waiting for you': 'طلبات استلام مستنية ردك',
@@ -244,7 +248,7 @@
     'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم',
     'Edible Meals': 'وجبات صالحة', 'Compost': 'كمبوست',
     'Meals + Compost': 'وجبات + كمبوست', 'Organic Compost': 'كمبوست عضوي',
-    'Master Admin': 'أدمن رئيسي', 'Open': 'افتح',
+    'Master Admin': 'أدمن', 'Open': 'افتح',
 
     /* ---------- رسايل أخطاء في الواجهة ---------- */
     'Enter a 5-digit Leader code.': 'اكتب كود الجمعية (٥ أرقام).',
@@ -326,7 +330,7 @@
     'That image type is not supported. Use JPEG, PNG or WebP.': 'نوع الصورة ده مش مدعوم. استخدم JPEG أو PNG أو WebP.',
     'That photo is too big. Use one under 3 MB.': 'الصورة كبيرة. استخدم صورة أقل من ٣ ميجا.',
     'That email already has an account. Sign in instead.': 'الإيميل ده عنده حساب بالفعل. سجّل دخول بدل كده.',
-    'Only the Master Admin can do that.': 'الأدمن الرئيسي بس اللي يعمل كده.',
+    'Only the Master Admin can do that.': 'الأدمن بس اللي يعمل كده.',
     'Only a partner leader can do that.': 'قائد الشريك بس اللي يعمل كده.',
     'Wrong email or password. Check both and try again.': 'الإيميل أو كلمة السر غلط. راجعهم وجرب تاني.',
     'You sent a lot in the last hour. Wait a bit, then send again.': 'بعتت كتير في آخر ساعة. استنى شوية وبعدين ابعت تاني.',
@@ -359,7 +363,7 @@
       var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين' };
       return (m[cat] || cat) + ' • ' + rest;
     }],
-    [/^Master Admin • #(\d+)$/, 'أدمن رئيسي • #$1'],
+    [/^Master Admin • #(\d+)$/, 'أدمن • #$1'],
     [/^Today (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'النهاردة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
@@ -465,7 +469,7 @@
       var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'كمبوست عضوي', 'Meals + Compost': 'وجبات + كمبوست' };
       return (m[label] || label) + ' • ' + rest;
     }],
-    [/^Master Admin: (.+)$/, 'أدمن رئيسي: $1'],
+    [/^Master Admin: (.+)$/, 'أدمن: $1'],
     [/^(Fresh Surplus|Organic Scraps) • (#\S+)$/, function (full, kind, id) {
       return (kind === 'Fresh Surplus' ? 'فائض طازج' : 'بواقي عضوية') + ' • ' + id;
     }],
@@ -613,6 +617,28 @@
     document.head.appendChild(s);
   }
 
+  // مفيش "أدمن رئيسي" ولا "Super Admin" على الشاشة، بالعربي ولا بالإنجليزي.
+  // التصميم الأصلي فيه الاسم ده في كام مكان، والصلاحية نفسها مش مربوطة بالاسم:
+  // السيرفر بيحددها من صف الحساب. فبنستبدل الاسم هنا في العرض بس.
+  var ROLE_LABELS_AR = { 'Master Admin': 'أدمن', 'Master Leader': 'أدمن', 'Super Admin': 'أدمن',
+    'MASTER': 'أدمن', 'أدمن رئيسي': 'أدمن', 'أدمن المنصة': 'أدمن' };
+  var ROLE_LABELS_EN = { 'Master Admin': 'Admin', 'Master Leader': 'Admin', 'Super Admin': 'Admin', 'MASTER': 'ADMIN' };
+  function scrubRoles(root) {
+    var map = lang === 'ar' ? ROLE_LABELS_AR : ROLE_LABELS_EN;
+    var node = root && root.nodeType === 1 ? root : document.body;
+    if (!node) return;
+    var walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, null);
+    var n, jobs = [];
+    while ((n = walker.nextNode())) {
+      var t = n.nodeValue;
+      if (!t) continue;
+      var out = t;
+      for (var k in map) { if (out.indexOf(k) > -1) out = out.split(k).join(map[k]); }
+      if (out !== t) jobs.push([n, out]);
+    }
+    for (var i = 0; i < jobs.length; i++) jobs[i][0].nodeValue = jobs[i][1];
+  }
+
   var labelTimer = null;
   function scheduleLabels() {
     if (labelTimer) return;
@@ -625,7 +651,7 @@
     observer = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var added = muts[i].addedNodes;
-        for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); }
+        for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); scrubRoles(added[j]); }
       }
       scheduleLabels();
     });
@@ -673,6 +699,7 @@
     labelControls();
     startObserver();
     if (lang === 'ar') walk(document.body);
+    scrubRoles(document.body);
     // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة والأسماء كل شوية في أول ثواني
     var ticks = 0;
     var iv = setInterval(function () {

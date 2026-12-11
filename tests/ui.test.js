@@ -129,6 +129,10 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
           const m = await page.evaluate(MEASURE);
           ok(m.scrollWidth <= m.innerWidth + 1, w + 'px: page is ' + m.scrollWidth + ' wide but the screen is ' + m.innerWidth);
         }
+        // no screen may offer or show a "master" or "super" role
+        const screenText = await page.evaluate(() => document.body.innerText);
+        ok(!/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/.test(screenText),
+          'a master/super role label is on screen: ' + JSON.stringify((screenText.match(/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/) || [''])[0]));
       });
       if (lang === 'ar') {
         await s.check(label + ': no English left in the interface', async () => {

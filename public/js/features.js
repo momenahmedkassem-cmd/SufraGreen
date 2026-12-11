@@ -247,8 +247,7 @@
       return '<div class="flex items-center justify-between gap-3 py-2 border-b border-stone-100 last:border-0">' +
         '<div><div class="text-xs font-bold text-stone-900">' + esc(a.name) + '</div>' +
         '<div class="text-[11px] text-stone-500">' + esc(a.email || '—') + '</div></div>' +
-        (a.isMaster ? '<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-black">MASTER</span>'
-                    : '<span class="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-bold">ADMIN</span>') +
+        '' +
         '</div>';
     }).join('');
     var wrap = document.createElement('div');

@@ -547,6 +547,7 @@ function bootstrapPayload(session) {
   return {
     session: me,
     isMasterLoggedIn,
+    isOwner: ownerOf(session),
     fighters,
     leaders,
     pendingLeaders: session && (session.role === 'admin') ? pending : pending.filter(() => false),
@@ -608,6 +609,18 @@ function verifyPassword(pw, stored) {
   const test = crypto.scryptSync(pw, salt, 64).toString('hex');
   const a = Buffer.from(hash, 'hex'), b = Buffer.from(test, 'hex');
   return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+// صاحب الحساب: الصلاحيات الكاملة بتتحدد من صف الحساب نفسه في قاعدة البيانات
+// (is_master)، مش من أي حاجة المتصفح بيبعتها. الأدمن العادي بيشوف ويصدّر،
+// لكن مش بيضيف حد ولا يمسح حد ولا يصفّر النظام.
+function ownerOf(session) {
+  if (!session || (session.role !== 'admin' && session.role !== 'leader')) return false;
+  const row = db.prepare('SELECT is_master FROM leaders WHERE id = ?').get(session.ref_id);
+  return !!(row && row.is_master);
+}
+function needOwner(session) {
+  need(ownerOf(session), 'Only the account owner can do that.', 403);
 }
 
 // ---------- routes ----------
@@ -804,7 +817,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'approve') {
-    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
+    needOwner(session);
     const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
     need(!!reqRow, 'Someone already answered this request.', 404);
     const id = nextId('leaders', 'L-', 1, 3);
@@ -819,7 +832,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'reject') {
-    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
+    needOwner(session);
     const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
     need(!!reqRow, 'Someone already answered this request.', 404);
     db.prepare("UPDATE leader_requests SET status = 'rejected' WHERE id = ?").run(reqRow.id);
@@ -830,7 +843,7 @@ async function api(req, res, url) {
   // تصفير النظام: بيمسح كل حاجة. عشان كده بيطلب باسورد الأدمن نفسه
   // (زرار في الواجهة مش كفاية لمسح شغل سنة) وسجل التدقيق بيفضل موجود.
   if (method === 'POST' && p === 'admin/reset') {
-    need(!!session && session.role === 'admin', 'Only a partner leader can do that.', 403);
+    needOwner(session);
     const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id);
     const body = await readBody(req);
     const pass = typeof body.password === 'string' ? body.password : '';
@@ -892,7 +905,7 @@ async function api(req, res, url) {
   // ---------- أداء الشركاء + تصدير CSV ----------
   // تصدير المطابخ والجمعيات — نفس أسلوب تصدير الشحنات (UTF-8 + BOM عشان Excel العربي)
   if (method === 'GET' && (p === 'admin/export-fighters.csv' || p === 'admin/export-leaders.csv')) {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     const q = (v) => {
       const t = v == null ? '' : String(v);
       return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
@@ -926,7 +939,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && p === 'admin/partners') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     const rows = db.prepare(`
       SELECT l.id, l.code, l.name, l.org, l.specialty, l.status,
         COALESCE(SUM(CASE WHEN d.status IN ('Accepted','Completed') THEN 1 ELSE 0 END), 0) AS accepted,
@@ -950,7 +963,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'partners' && parts[3] === 'toggle') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    needOwner(session);
     const row = db.prepare('SELECT * FROM leaders WHERE code = ?').get(parts[2]);
     need(!!row, 'That partner account no longer exists.', 404);
     need(!row.is_admin, 'Admins are managed in Team & Access.', 400);
@@ -963,7 +976,7 @@ async function api(req, res, url) {
   }
 
   if (method === 'GET' && p === 'admin/export.csv') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     const rows = db.prepare(`${DONATION_SELECT} ORDER BY d.created_at DESC`).all();
     const head = ['shipment', 'created_at', 'status', 'kitchen_code', 'kitchen', 'category', 'partner_code', 'partner',
       'stream', 'items', 'weight_kg', 'safety_declared', 'use_by', 'allergens', 'dietary', 'pickup_window', 'decline_reason', 'completed_at', 'proof'];
@@ -985,7 +998,7 @@ async function api(req, res, url) {
   // ---------- تنزيل أحدث نسخة احتياطية (للأدمن فقط) ----------
   // النسخ التلقائية على نفس القرص، فالتنزيل ده هو اللي يخلي نسخة بره السيرفر
   if (method === 'GET' && p === 'admin/backup/download') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     // Automatic copies are single files in data/backups; a manual `npm run backup`
     // makes a dated folder in backups/. Download whichever of the two is newest.
     const found = [];
@@ -1085,7 +1098,7 @@ async function api(req, res, url) {
 
   // ---------- تغيير كلمة سر الأدمن ----------
   if (method === 'POST' && p === 'admin/password') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    need(!!session && session.role === 'admin', 'Only an admin can do that.', 403);
     const body = await readBody(req);
     const current = typeof body.current === 'string' ? body.current : '';
     const next = typeof body.next === 'string' ? body.next : '';
@@ -1103,7 +1116,7 @@ async function api(req, res, url) {
 
   // ---------- إدارة الفريق: الأدمن يضيف أدمن تاني ----------
   if (method === 'POST' && p === 'admin/admins') {
-    need(!!session && session.role === 'admin', 'Only the Master Admin can do that.', 403);
+    needOwner(session);
     const body = await readBody(req);
     const name = str(body.name, 120);
     const email = str(body.email, 200).toLowerCase();

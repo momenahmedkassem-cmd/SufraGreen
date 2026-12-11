@@ -285,6 +285,34 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(r.status, 403, 'status');
   });
 
+  await s.check('the owner has the destructive powers and an ordinary admin does not', async () => {
+    const ownerToggle = await admin.post('/api/admin/partners/99999/toggle', {});
+    eq(ownerToggle.status, 404, 'owner reaches the partner toggle');
+    const ownerReset = await admin.post('/api/admin/reset', { password: 'not-the-password' });
+    eq(ownerReset.status, 403, 'owner reaches the reset (only the password stops it)');
+    const made = await admin.post('/api/admin/admins', { name: 'Ops Admin', email: 'ops@example.com', password: 'OpsPass12345' });
+    eq(made.status, 201, 'owner can add a user');
+
+    const ops = client(base);
+    const signin = await ops.post('/api/auth/admin', { email: 'ops@example.com', password: 'OpsPass12345' });
+    eq(signin.status, 200, 'the new admin can sign in');
+    eq(signin.json.session.role, 'admin', 'and is a normal admin');
+    eq(signin.json.isOwner, false, 'not the owner');
+
+    const opsToggle = await ops.post('/api/admin/partners/99999/toggle', {});
+    eq(opsToggle.status, 403, 'an ordinary admin cannot suspend a partner');
+    const opsAdd = await ops.post('/api/admin/admins', { name: 'X', email: 'x@example.com', password: 'Xpass12345' });
+    eq(opsAdd.status, 403, 'an ordinary admin cannot add a user');
+    const opsReset = await ops.post('/api/admin/reset', { password: 'OpsPass12345' });
+    eq(opsReset.status, 403, 'an ordinary admin cannot reset the system');
+    const opsApprove = await ops.post('/api/admin/requests/REQ-501/approve', {});
+    eq(opsApprove.status, 403, 'an ordinary admin cannot approve a partner');
+    const opsAudit = await ops.get('/api/admin/audit');
+    eq(opsAudit.status, 200, 'an ordinary admin can still read the audit log');
+    const opsExport = await ops.get('/api/admin/export.csv');
+    eq(opsExport.status, 200, 'and still export');
+  });
+
   await s.check('the audit log records what happened', async () => {
     const r = await admin.get('/api/admin/audit');
     eq(r.status, 200, 'status');
