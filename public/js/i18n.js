@@ -249,6 +249,16 @@
     /* ---------- رسايل أخطاء في الواجهة ---------- */
     'Enter a 5-digit Leader code.': 'اكتب كود الجمعية (٥ أرقام).',
     'Invalid email or password.': 'الإيميل أو كلمة السر غلط.',
+    'Admins are managed in Team & Access.': 'الأدمنز بيتظبطوا من صفحة الفريق والصلاحيات.',
+    'Enter a valid email.': 'اكتب إيميل صحيح.',
+    'Name is required.': 'الاسم مطلوب.',
+    'No backup yet. One is made automatically within a minute of starting.': 'مفيش نسخة احتياطية لسه. بتتعمل أوتوماتيك في أول دقيقة من التشغيل.',
+    'No photo for this shipment.': 'مفيش صورة على الشحنة دي.',
+    'Pick a real password, not the placeholder.': 'اختار كلمة سر حقيقية، مش القيمة الافتراضية.',
+    'Pick an hour of the day.': 'اختار الساعة.',
+    'The new password must be at least 10 characters.': 'كلمة السر الجديدة لازم ١٠ حروف على الأقل.',
+    'Too many messages in the last hour.': 'بعتها كتير في آخر ساعة. استنى شوية وجرب تاني.',
+    'Write a message first.': 'اكتب رسالة الأول.',
 
     /* ---------- صفحة الأثر ---------- */
     'Surplus diverted': 'فائض اتوجه',
