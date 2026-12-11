@@ -612,6 +612,39 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     includes(page2.text, 'charity@example.org', 'the application email shows too');
   });
 
+  await s.check('a new kitchen and a new application also reach the owner by email', async () => {
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const box = fsx.mkdtempSync(path.join(osx.tmpdir(), 'sgmail-'));
+    const out = path.join(box, 'out.txt');
+    const fake = path.join(box, 'fake-sendmail.sh');
+    fsx.writeFileSync(fake, '#!/bin/sh\ncat >> ' + out + '\n');
+    fsx.chmodSync(fake, 0o755);
+    const srv2 = await startServer({
+      port: Number(process.env.SG_TEST_PORT || 3171) + 3,
+      dataDir: path.join(box, 'data'),
+      label: 'mail server',
+      env: {
+        SG_SEED_DEMO: '1', SG_ADMIN_EMAIL: 'owner@example.com', SG_ADMIN_PASSWORD: 'OwnerPass12345',
+        SG_SESSION_SECRET: 'mail-secret', SG_SENDMAIL: fake, SG_MAIL_FROM: 'sufragreen@alwaysdata.net'
+      }
+    });
+    try {
+      const c = client(srv2.base);
+      const made = await c.post('/api/fighters', { name: 'Mail Test Kitchen', kind: 'bakery', neighborhood: 'Maadi', email: 'kitchen@example.com' });
+      eq(made.status, 201, 'register');
+      await client(srv2.base).post('/api/leader-requests', { name: 'Mail Test Charity', org: 'Bank', kind: 'charity', phone: '01000000001' });
+      await new Promise((r) => setTimeout(r, 600));
+      const text = fsx.existsSync(out) ? fsx.readFileSync(out, 'utf8') : '';
+      includes(text, 'To: owner@example.com', 'it is addressed to the owner');
+      includes(text, 'Mail Test Kitchen', 'the kitchen is named');
+      includes(text, 'kitchen@example.com', 'and its email is in the message');
+      includes(text, 'Mail Test Charity', 'the application is there too');
+    } finally {
+      await srv2.stop();
+    }
+  });
+
   await s.check('an unknown kitchen category from the database does not break the client', async () => {
     const { DatabaseSync } = require('node:sqlite');
     const dbx = new DatabaseSync(path.join(dataDir, 'sufragreen.db'));

@@ -862,6 +862,12 @@ async function api(req, res, url) {
     notify('admin', null, 'fighter.new', 'New kitchen registered · ' + name,
       '#' + code + ' · ' + (str(body.neighborhood, 80) || 'no area') + ' — approve it in /owner before they can post a pickup.', null);
     const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(id);
+    mailOwner('مطبخ جديد على سفرة خضراء: ' + name,
+      'مطبخ سجّل بنفسه ومستني موافقتك.\n\nالاسم: ' + name +
+      '\nالكود: #' + code + '\nالنوع: ' + kind +
+      '\nالمنطقة: ' + (str(body.neighborhood, 80) || 'مش مكتوبة') +
+      '\nالإيميل: ' + (f.email || 'مش مكتوب') +
+      '\n\nوافق عليه من: https://sufragreen.alwaysdata.net/owner');
     return json(res, 201, { ok: true, fighter: fighterOut(f), ...bootstrapPayload({ role: 'fighter', ref_id: id }) });
   }
 
@@ -879,7 +885,15 @@ async function api(req, res, url) {
     audit('public', 'leader.requested', 'leader_request', id);
     notify('admin', null, 'partner.requested', 'New partner application · ' + name,
       org + ' · ' + PARTNER_KIND_LABELS[kind] + (str(body.neighborhood, 80) ? ' · ' + str(body.neighborhood, 80) : '') + ' — approve it to issue their code.', null);
-    return json(res, 201, { ok: true, request: requestOut(db.prepare('SELECT * FROM leader_requests WHERE id = ?').get(id)) });
+    const reqRow = db.prepare('SELECT * FROM leader_requests WHERE id = ?').get(id);
+    mailOwner('طلب انضمام جديد على سفرة خضراء: ' + name,
+      'جمعية أو جامع قدّم طلب انضمام ومستني قرارك.\n\nالاسم: ' + name +
+      '\nالجهة: ' + org + '\nالنوع: ' + PARTNER_KIND_LABELS[kind] +
+      '\nالمنطقة: ' + (str(body.neighborhood, 80) || 'مش مكتوبة') +
+      '\nالتليفون: ' + (str(body.phone, 30) || 'مش مكتوب') +
+      '\nالإيميل: ' + (reqRow.email || 'مش مكتوب') +
+      '\n\nاعتمد الطلب من: https://sufragreen.alwaysdata.net/owner');
+    return json(res, 201, { ok: true, request: requestOut(reqRow) });
   }
 
   if (method === 'POST' && p === 'donations') {
@@ -2657,6 +2671,45 @@ function startAutoBackups() {
   const tick = () => { if (autoBackupDue()) runAutoBackup(); };
   setTimeout(tick, 60e3).unref();
   setInterval(tick, 36e5).unref();
+}
+
+// ---------- بريد صاحب المنصة ----------
+// قناة تانية غير الـ push: لما مطبخ يسجّل أو جمعية تتقدّم، البريد بيوصل لصاحب
+// المنصة على إيميله. البريد بيتبعت من سيرفر الاستضافة نفسه (sendmail/msmtp).
+// لو مفيش sendmail على الجهاز، أو الإرسال فشل، الطلب نفسه بيكمّل عادي.
+const SENDMAIL = process.env.SG_SENDMAIL || '/usr/sbin/sendmail';
+const MAIL_FROM = process.env.SG_MAIL_FROM || 'sufragreen@alwaysdata.net';
+
+function ownerEmailAddress() {
+  try {
+    const row = db.prepare('SELECT email FROM leaders WHERE is_master = 1').get();
+    return (row && row.email) ? String(row.email).trim() : (process.env.SG_OWNER_EMAIL || '');
+  } catch (e) { return process.env.SG_OWNER_EMAIL || ''; }
+}
+
+function mailOwner(subject, body) {
+  if (process.env.SG_MAIL_DISABLED === '1') return false;
+  const to = ownerEmailAddress();
+  if (!to || !fs.existsSync(SENDMAIL)) return false;
+  const message = [
+    'Subject: ' + String(subject).replace(/[\r\n]+/g, ' '),
+    'To: ' + to,
+    'From: ' + MAIL_FROM,
+    'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8',
+    '',
+    String(body || '')
+  ].join('\n') + '\n';
+  try {
+    const child = require('node:child_process').spawn(SENDMAIL, ['-t'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    child.on('error', (e) => console.error('[mail] ' + e.message));
+    child.stdin.on('error', () => {});
+    child.stdin.end(message);
+    return true;
+  } catch (e) {
+    console.error('[mail] ' + e.message);
+    return false;
+  }
 }
 
 // ---------- فحص صحي ذاتي ----------
