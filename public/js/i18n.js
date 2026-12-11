@@ -239,7 +239,7 @@
     /* ---------- حالات ---------- */
     'Meals Saved': 'وجبات اتوفرت', 'Organic Compost': 'بواقي', 'CO2 Prevented': 'CO₂ اتجنب',
     'Rescue Fresh Food': 'أنقذ الأكل الطازج',
-    'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Declined': 'مرفوض', 'Expired': 'منتهية',
+    'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Declined': 'مرفوض', 'Expired': 'منتهية', 'Cancelled': 'ملغية',
     'Pending': 'معلق',
     'Today 5–7 PM': 'النهاردة ٥–٧ م', 'Today 8–10 PM': 'النهاردة ٨–١٠ م',
     'Tomorrow 7–9 AM': 'بكرة ٧–٩ ص', 'Tomorrow 12–2 PM': 'بكرة ١٢–٢ م',
@@ -494,8 +494,8 @@
       return 'شحنة #' + id + ' · ' + kg + ' كجم · ' + (DICT[status] || status);
     }],
     [/^(\S+) ↔ (\S.*)$/, '$1 ↔ $2'],
-    [/^(.*) · (Pending Pickup|Accepted|Completed|Declined|Expired)$/, function (full, head, status) {
-      var map = { 'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Completed': 'مكتمل', 'Declined': 'مرفوض', 'Expired': 'منتهية' };
+    [/^(.*) · (Pending Pickup|Accepted|Completed|Declined|Expired|Cancelled)$/, function (full, head, status) {
+      var map = { 'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Completed': 'مكتمل', 'Declined': 'مرفوض', 'Expired': 'منتهية', 'Cancelled': 'ملغية' };
       return head + ' · ' + map[status];
     }]
   ];

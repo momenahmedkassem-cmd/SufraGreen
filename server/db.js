@@ -373,6 +373,57 @@ CREATE INDEX IF NOT EXISTS idx_donations_status_created  ON donations(status, cr
 CREATE INDEX IF NOT EXISTS idx_donations_status_use_by   ON donations(status, use_by);
     `);
   }
+  // الحالة 'Cancelled': صاحب المنصة لازم يقدر يلغي شحنة واقفة (مثلاً مطبخ اختفى).
+  // SQLite مش بيعرف يعدّل CHECK، فبنعيد بناء الجدول زي الترقيات اللي فوق.
+  const dsql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='donations'").get() || {}).sql || '';
+  if (!/Cancelled/.test(dsql)) {
+    // الجدول ده أب لرسايل الشحنة، فبنطفي الفحص وقت إعادة البناء ونرجّعه بعده
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+    db.exec(`
+      CREATE TABLE donations_v4 (
+        id             TEXT PRIMARY KEY,
+        fighter_id     TEXT NOT NULL REFERENCES fighters(id),
+        leader_id      TEXT NOT NULL REFERENCES leaders(id),
+        stream         TEXT NOT NULL CHECK (stream IN ('fresh','spoiled')),
+        items_desc     TEXT NOT NULL,
+        weight_kg      REAL NOT NULL CHECK (weight_kg > 0),
+        pickup_location TEXT,
+        map_url        TEXT,
+        notes          TEXT,
+        pin            TEXT NOT NULL,
+        status         TEXT NOT NULL DEFAULT 'Pending Pickup'
+                       CHECK (status IN ('Pending Pickup','Accepted','Completed','Declined','Expired','Cancelled')),
+        safety_ok      INTEGER NOT NULL DEFAULT 0,
+        eta            TEXT,
+        accepted_at    TEXT,
+        decline_reason TEXT,
+        use_by         TEXT,
+        allergens      TEXT,
+        dietary        TEXT,
+        created_at     TEXT NOT NULL,
+        completed_at   TEXT,
+        proof_path     TEXT
+      );
+      INSERT INTO donations_v4 (id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, eta, accepted_at, decline_reason, use_by, allergens, dietary, created_at, completed_at, proof_path)
+        SELECT id, fighter_id, leader_id, stream, items_desc, weight_kg, pickup_location, map_url, notes, pin, status, safety_ok, eta, accepted_at, decline_reason, use_by, allergens, dietary, created_at, completed_at, proof_path FROM donations;
+      DROP TABLE donations;
+      ALTER TABLE donations_v4 RENAME TO donations;
+      CREATE INDEX IF NOT EXISTS idx_donations_created ON donations(created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_leader ON donations(leader_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_fighter ON donations(fighter_id);
+      CREATE INDEX IF NOT EXISTS idx_donations_use_by ON donations(use_by);
+      CREATE INDEX IF NOT EXISTS idx_donations_fighter_created ON donations(fighter_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_leader_created  ON donations(leader_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_status_created  ON donations(status, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_donations_status_use_by   ON donations(status, use_by);
+    `);
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+    const fk = db.prepare('PRAGMA foreign_key_check').all();
+    if (fk.length) console.error('[migrate] foreign key problems after donations rebuild: ' + JSON.stringify(fk.slice(0, 3)));
+  }
   // سعة الشريك اليومية: قد إيه بيقدر يستقبل في اليوم (0 = مفتوح)
   // جلسات: آخر ظهور (لقفل الجلسة الخاملة) — التوكن بيتخزن كـ hash
   const scols = db.prepare('PRAGMA table_info(sessions)').all().map((c) => c.name);
@@ -462,6 +513,7 @@ const NOTIFY_AR = [
   [/^Pickup accepted by (.+)$/, '$1 قبل الاستلام'],
   [/^Pickup declined by (.+)$/, '$1 رفض الاستلام'],
   [/^Pickup completed · ([\d.]+) kg rescued$/, 'تم الاستلام · $1 كجم اتوفّرت'],
+  [/^Pickup cancelled by the operator$/, 'صاحب المنصة لغى الطلب'],
   [/^Handover confirmed$/, 'تم تأكيد التسليم'],
   [/^Offer expired · (.+)$/, 'العرض انتهت مدته · $1'],
   [/^Standing pickup from (.+)$/, 'استلام ثابت من $1'],

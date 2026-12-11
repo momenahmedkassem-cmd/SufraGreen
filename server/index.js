@@ -1140,6 +1140,43 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, vouchers: vouchersOut({}) });
   }
 
+  // إلغاء شحنة — صاحب المنصة بس. للشحنات الواقفة اللي محدش بيتحرك فيها.
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'shipments' && parts[3] === 'cancel') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const body = await readBody(req, 8 * 1024);
+    const row = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(parts[2]);
+    need(!!row, 'That shipment is gone.', 404);
+    need(row.status !== 'Cancelled', 'That shipment is already cancelled.');
+    need(row.status !== 'Declined', 'The partner already declined that one.');
+    if (row.status === 'Completed') {
+      need(!!(body && body.confirm_completed),
+        'This one was completed. Cancelling it removes the weight from the numbers and takes back the points it earned.', 400);
+    }
+    const reason = String((body && body.reason) || '').trim().slice(0, 200);
+    const reversed = tx(() => {
+      db.prepare("UPDATE donations SET status = 'Cancelled' WHERE id = ?").run(row.id);
+      const earned = db.prepare('SELECT COALESCE(SUM(delta), 0) AS n FROM points_ledger WHERE donation_id = ?').get(row.id).n;
+      if (earned > 0) {
+        db.prepare(`INSERT INTO points_ledger (fighter_id, donation_id, delta, reason, created_at) VALUES (?, ?, ?, ?, ?)`)
+          .run(row.fighter_id, row.id, -earned, 'cancel:' + row.id, new Date().toISOString());
+      }
+      const note = reason ? ' · ' + reason : '';
+      db.prepare(`INSERT INTO shipment_messages (donation_id, author_role, author_id, author_name, body, created_at)
+                  VALUES (?, 'admin', ?, 'SufraGreen', ?, ?)`)
+        .run(row.id, String(session.ref_id), 'تم إلغاء الطلب من إدارة المنصة' + note, new Date().toISOString());
+      notify('fighter', row.fighter_id, 'shipment.cancelled', 'Pickup cancelled by the operator', row.items_desc + note, row.id);
+      notify('leader', row.leader_id, 'shipment.cancelled', 'Pickup cancelled by the operator', row.items_desc + note, row.id);
+      audit('owner:' + session.ref_id, 'donation.cancelled', 'donation', row.id);
+      return earned > 0 ? earned : 0;
+    });
+    return json(res, 200, {
+      ok: true,
+      pointsReversed: reversed,
+      donation: donationOut(db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(row.id))
+    });
+  }
+
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'approve') {
     needOwner(session);
     const reqRow = db.prepare("SELECT * FROM leader_requests WHERE id = ? AND status = 'pending'").get(parts[2]);
@@ -1600,6 +1637,10 @@ function ownerPageHtml(session) {
     return { id: r.id, kind: r.kind, name: r.name, phone: r.phone, note: r.note,
       createdAt: String(r.created_at).slice(0, 10), link: waLink(r.phone, msg), matched: hit ? hit.code : null };
   });
+  // الشحنات اللي محتاجة تصرّف: الواقفة الأول، وبعدها آخر اللي اتسجل
+  const ownerShipments = db.prepare(`${DONATION_SELECT} ORDER BY
+      CASE d.status WHEN 'Pending Pickup' THEN 0 WHEN 'Accepted' THEN 1 ELSE 2 END,
+      d.created_at DESC LIMIT 12`).all();
   const rewardsAll = db.prepare('SELECT * FROM rewards ORDER BY is_demo DESC, cost ASC, id ASC').all();
   const vouchersAll = db.prepare(`SELECT v.*, r.brand, r.item, f.name AS fighter_name FROM vouchers v
     LEFT JOIN rewards r ON r.id = v.reward_id LEFT JOIN fighters f ON f.id = v.fighter_id
@@ -1711,13 +1752,33 @@ function ownerPageHtml(session) {
        ? `<b style="color:#065f46">كله تمام</b><span>آخر فحص: ${escapeHtml(healthWhen(h.at))}</span>`
        : `<b style="color:#991b1b">محتاج انتباه</b><span>آخر فحص: ${escapeHtml(healthWhen(h.at))}</span>` +
          h.problems.map((p) => `<span>• ${escapeHtml(p.text)}</span>`).join(''));
+   const backups = backupInfo();
+   const backupLine = !backups.count
+     ? '<b style="color:#991b1b">مفيش نسخة احتياطية</b><span>النسخة التلقائية بتتعمل بعد دقيقة من التشغيل.</span>'
+     : (() => {
+       const ageH = Math.round((Date.now() - new Date(backups.newest).getTime()) / 36e5);
+       const late = ageH > 30;
+       return `<b style="${late ? 'color:#991b1b' : 'color:#065f46'}">${late ? 'نسخة قديمة' : 'نسخة حديثة'}</b>` +
+         `<span>آخر نسخة احتياطية: ${escapeHtml(healthWhen(backups.newest))} · بقالها ${ageH} ساعة${late ? ' — المفروض تبقى أقل من ٣٠ ساعة. اتأكد من الاستضافة.' : ''}</span>`;
+     })();
    const devicesLine = devices
      ? `<b>${devices}</b><span>جهاز موصول بالإشعارات</span>`
      : '<b>مفيش جهاز</b><span>افتح الموقع من الموبايل وفعّل الإشعارات، عشان تنبيه الفحص يوصلك.</span>';
    return `<div class="row"><div>${state}</div><span class="acts"><button class="act" data-act="health-check">افحص دلوقتي</button></span></div>` +
      `<div class="row"><div>${devicesLine}</div></div>` +
+     `<div class="row"><div>${backupLine}</div></div>` +
      `<div class="note">الفحص بيشوف: قاعدة البيانات، مجلد البيانات، آخر نسخة احتياطية، المساحة، وكلمة سر صاحب المنصة. لو فيه مشكلة بتوصلك رسالة على الموبايل وعلى الموقع، ولو كله تمام مفيش إزعاج.</div>`;
  })()}</div>
+
+ <h2>الشحنات</h2>
+ <div class="card">${ownerShipments.length ? ownerShipments.map((d) => {
+   const st = { 'Pending Pickup': 'مستنية استلام', 'Accepted': 'مقبول', 'Completed': 'مكتمل', 'Declined': 'مرفوض', 'Expired': 'منتهية', 'Cancelled': 'ملغية' }[d.status] || d.status;
+   return `<div class="row"><div><b dir="auto">${escapeHtml(d.items_desc)}</b>` +
+     `<span dir="auto">#${escapeHtml(d.id)} · ${escapeHtml(d.fighter_name || '')} ← ${escapeHtml(d.leader_name || '')} · <span dir="ltr">${escapeHtml(String(d.weight_kg))} kg</span> · ${escapeHtml(st)} · ${escapeHtml(String(d.created_at).slice(0, 10))}</span></div>` +
+     `<span class="acts">${d.status === 'Cancelled' || d.status === 'Declined' ? '' : `<button class="act warn" data-act="ship-cancel" data-id="${escapeHtml(d.id)}">إلغاء</button>`}</span></div>`;
+ }).join('') : '<p class="muted">مفيش شحنات لسه.</p>'}
+  <div class="note">إلغاء شحنة بيقفلها وبيبعت رسالة للمطبخ والشريك. لو الشحنة كانت مكتملة، الوزن بيرجع من الأرقام والنقاط اللي اتاخدت عليها بتتشال.</div>
+ </div>
 
  <h2>طلبات الانضمام المستنية</h2>
  <div class="card">${appRows}</div>
@@ -1924,6 +1985,22 @@ function ownerPageHtml(session) {
     if (act === 'rw-delete') {
       post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
         .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'ship-cancel') {
+      var why = prompt('سبب الإلغاء (اختياري):', '');
+      if (why === null) return;
+      post('/api/admin/shipments/' + encodeURIComponent(id) + '/cancel', { reason: why })
+        .then(function (r) {
+          if (r.status === 200) { toast('اتلغت' + (r.body.pointsReversed ? ' ورجعت ' + r.body.pointsReversed + ' نقطة' : '')); setTimeout(function () { location.reload(); }, 800); return; }
+          if (r.status === 400 && r.body && r.body.error && r.body.error.indexOf('completed') > -1) {
+            if (!confirm('الشحنة دي مكتملة. إلغاؤها هيشيل الوزن من الأرقام وهتشيل النقاط. متأكد؟')) return;
+            post('/api/admin/shipments/' + encodeURIComponent(id) + '/cancel', { reason: why, confirm_completed: true })
+              .then(function (r2) { toast(r2.status === 200 ? 'اتلغت' : ((r2.body && r2.body.error) || 'مش عارف')); if (r2.status === 200) setTimeout(function () { location.reload(); }, 800); });
+            return;
+          }
+          toast((r.body && r.body.error) || 'مش عارف ألغي');
+        });
       return;
     }
     if (act === 'health-check') {

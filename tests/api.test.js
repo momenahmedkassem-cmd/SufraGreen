@@ -330,6 +330,38 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(notOwner.status, 403, 'a partner cannot send a test push');
   });
 
+  await s.check('the owner can cancel a stuck shipment, and the points it earned come back', async () => {
+    const k = client(base);
+    await k.post('/api/auth/fighter', { code: KITCHEN.code });
+    const created = await k.post('/api/donations', {
+      leaderCode: CHARITY.code, stream: 'fresh', itemsDesc: 'Cancel me', weightKg: 4,
+      useBy: new Date(Date.now() + 6 * 36e5).toISOString(), safetyOk: true
+    });
+    eq(created.status, 201, 'created');
+    const id = created.json.donation.id;
+    const pin = created.json.donation.pin;
+    const before = (await k.get('/api/points')).json.balance;
+    const p2 = client(base);
+    await p2.post('/api/auth/leader', { code: CHARITY.code });
+    eq((await p2.post('/api/donations/' + id + '/accept', { eta: '8 PM' })).status, 200, 'accepted');
+    const done = await p2.post('/api/donations/' + id + '/complete', { pin: pin });
+    eq(done.status, 200, 'completed');
+    const earned = (await k.get('/api/points')).json.balance - before;
+    ok(earned > 0, 'the kitchen earned points: ' + earned);
+    const noConfirm = await admin.post('/api/admin/shipments/' + id + '/cancel', { reason: 'test' });
+    eq(noConfirm.status, 400, 'a completed shipment needs confirmation');
+    const cancelled = await admin.post('/api/admin/shipments/' + id + '/cancel', { reason: 'test', confirm_completed: true });
+    eq(cancelled.status, 200, 'cancelled');
+    eq(cancelled.json.donation.status, 'Cancelled', 'the status is cancelled');
+    eq(cancelled.json.pointsReversed, earned, 'the points came back');
+    const after = (await k.get('/api/points')).json.balance;
+    eq(after, before, 'the kitchen balance is back where it was');
+    const again = await admin.post('/api/admin/shipments/' + id + '/cancel', {});
+    eq(again.status, 400, 'cancelling twice is refused');
+    const kitchenCancel = await k.post('/api/admin/shipments/' + id + '/cancel', {});
+    eq(kitchenCancel.status, 403, 'a kitchen cannot cancel shipments');
+  });
+
   await s.check('terms and privacy are real pages, in Arabic, linked from the public page', async () => {
     const terms = await anon.get('/terms');
     eq(terms.status, 200, 'terms');
