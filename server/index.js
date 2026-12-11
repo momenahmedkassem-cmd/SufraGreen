@@ -1259,25 +1259,39 @@ function adminAnalyticsHtml() {
   const cutoff14 = new Date(Date.now() - 14 * 864e5).toISOString();
   const quietKitchens = kitchens.filter((k) => k.done > 0 && (!k.last_done || k.last_done < cutoff14));
 
+  const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const MONTHS_AR = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
   const monthBars = months.map(([m, kg]) => {
     const h = Math.max(8, Math.round((kg / maxMonth) * 120));
-    const label = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(m.slice(5, 7)) - 1] + ' ' + m.slice(2, 4);
-    return `<div class="bar"><b>${Math.round(kg)}</b><div style="height:${h}px"></div><span>${label}</span></div>`;
-  }).join('') || '<p class="muted">No completed handovers yet.</p>';
+    const mi = Number(m.slice(5, 7)) - 1;
+    const yr = m.slice(2, 4);
+    const label = MONTHS_EN[mi] + ' ' + yr;
+    const labelAr = MONTHS_AR[mi];
+    return `<div class="bar"><b>${Math.round(kg)}</b><div style="height:${h}px"></div><span data-ar="${labelAr}">${label}</span></div>`;
+  }).join('') || '<p class="muted" data-ar="لسه مفيش تسليمات كاملة.">No completed handovers yet.</p>';
 
-  const kitchenRows = kitchens.slice(0, 8).map((k) => `<div class="row"><div><b>${escapeHtml(k.name)}</b><span>#${k.code} · ${escapeHtml(k.category)} · ${escapeHtml(k.neighborhood || 'Cairo')}</span></div><em>${Math.round(k.kg)} kg</em></div>`).join('');
+  const CAT_AR = { restaurant: 'مطعم', bakery: 'مخبز', hotel: 'فندق', catering: 'كاترينج', home: 'بيت' };
+  const kitchenRows = kitchens.slice(0, 8).map((k) => `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b><span dir="auto">#${k.code} · ` +
+    `<span class="cat" data-ar="${CAT_AR[k.category] || 'مطبخ'}">${escapeHtml(k.category)}</span> · ${escapeHtml(k.neighborhood || 'Cairo')}</span></div>` +
+    `<em>${Math.round(k.kg)} kg</em></div>`).join('');
   const partnerRows = partners.map((p) => {
     const rate = p.accepted + p.declined ? Math.round((p.accepted / (p.accepted + p.declined)) * 100) : null;
-    return `<div class="row"><div><b>${escapeHtml(p.name)}</b><span>${escapeHtml(p.org || '')} · #${p.code}${p.capacity_kg_day > 0 ? ' · cap ' + Math.round(p.capacity_kg_day) + ' kg/day' : ''}${p.status !== 'approved' ? ' · ' + p.status : ''}</span></div><em>${Math.round(p.kg)} kg · ${rate === null ? '—' : rate + '%'}</em></div>`;
+    const cap = p.capacity_kg_day > 0
+      ? ' · <span class="cat" data-ar="سعة ' + Math.round(p.capacity_kg_day) + ' كجم/يوم">cap ' + Math.round(p.capacity_kg_day) + ' kg/day</span>'
+      : '';
+    const status = p.status !== 'approved'
+      ? ' · <span class="cat" data-ar="' + (p.status === 'suspended' ? 'موقوف' : escapeHtml(p.status)) + '">' + escapeHtml(p.status) + '</span>'
+      : '';
+    return `<div class="row"><div><b dir="auto">${escapeHtml(p.name)}</b><span dir="auto">${escapeHtml(p.org || '')} · #${p.code}${cap}${status}</span></div><em>${Math.round(p.kg)} kg · ${rate === null ? '—' : rate + '%'}</em></div>`;
   }).join('');
-  const hoodRows = hoods.map(([name, v]) => `<div class="row"><div><b>${escapeHtml(name)}</b><span>${v.kitchens} kitchen${v.kitchens === 1 ? '' : 's'}</span></div><em>${Math.round(v.kg)} kg</em><div class="track"><i style="width:${Math.round((v.kg / maxHood) * 100)}%"></i></div></div>`).join('');
+  const hoodRows = hoods.map(([name, v]) => `<div class="row"><div><b dir="auto">${escapeHtml(name)}</b><span>${v.kitchens} <span class="cat" data-ar="مطبخ">kitchen${v.kitchens === 1 ? '' : 's'}</span></span></div><em>${Math.round(v.kg)} kg</em><div class="track"><i style="width:${Math.round((v.kg / maxHood) * 100)}%"></i></div></div>`).join('');
 
   const attention = [];
   for (const s of stale.slice(0, 5)) {
-    attention.push(`<li><b>${escapeHtml(s.items_desc)}</b> · #${s.id} · from ${escapeHtml(s.fighter_name)} to ${escapeHtml(s.leader_name)} · waiting since ${displayDate(s.created_at)}</li>`);
+    attention.push(`<li><b>${escapeHtml(s.items_desc)}</b> · #${s.id} · <span class="cat" data-ar="من">from</span> ${escapeHtml(s.fighter_name)} <span class="cat" data-ar="إلى">to</span> ${escapeHtml(s.leader_name)} · <span class="cat" data-ar="مستنية من">waiting since</span> ${displayDate(s.created_at)}</li>`);
   }
-  for (const p of coldPartners) attention.push(`<li><b>${escapeHtml(p.name)}</b> answers only ${Math.round((p.accepted / (p.accepted + p.declined)) * 100)}% of offers — worth a call.</li>`);
-  for (const k of quietKitchens) attention.push(`<li><b>${escapeHtml(k.name)}</b> has not completed a pickup in over 14 days.</li>`);
+  for (const p of coldPartners) attention.push(`<li><b>${escapeHtml(p.name)}</b> <span class="cat" data-ar="بيردّ على">answers only</span> ${Math.round((p.accepted / (p.accepted + p.declined)) * 100)}% <span class="cat" data-ar="من العروض بس — يستاهل مكالمة.">of offers — worth a call.</span></li>`);
+  for (const k of quietKitchens) attention.push(`<li><b>${escapeHtml(k.name)}</b> <span class="cat" data-ar="مكمّلش أي تسليم من أكتر من ١٤ يوم.">has not completed a pickup in over 14 days.</span></li>`);
 
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1298,6 +1312,7 @@ function adminAnalyticsHtml() {
  .card b{display:block;font-size:21px;color:var(--green);letter-spacing:-.5px}
  .card span{display:block;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.07em;color:#78716c;margin-top:2px}
  .card i{display:block;font-size:11px;color:#a8a29e;font-style:normal;margin-top:3px}
+ .card i span{display:inline;font-size:inherit;color:inherit;font-weight:inherit;margin:0;text-transform:none;letter-spacing:0}
  h2{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#78716c;margin:22px 0 9px}
  .panel{background:#fff;border:1px solid #e7e5e4;border-radius:14px;padding:14px}
  .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f5f5f4;position:relative;flex-wrap:wrap}
@@ -1305,6 +1320,7 @@ function adminAnalyticsHtml() {
  .row b{display:block;font-size:13px}
  .row span{display:block;font-size:11px;color:#78716c;margin-top:1px}
  .row em{font-style:normal;font-family:ui-monospace,monospace;font-weight:700;font-size:12px;color:var(--green)}
+ .row span.cat,.row b.cat{display:inline;font-size:inherit;color:inherit;font-weight:inherit;margin:0}
  .track{width:100%;height:5px;border-radius:99px;background:#f5f5f4;overflow:hidden}
  .track i{display:block;height:100%;background:#064e3b;border-radius:99px}
  .bars{display:flex;align-items:flex-end;gap:14px;height:160px;padding-top:6px}
@@ -1321,39 +1337,48 @@ function adminAnalyticsHtml() {
  @media print{.hero{background:#064e3b !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:#fff}}
 </style></head><body>
 <div class="hero"><div class="wrap">
- <span class="pill">ADMIN ONLY · NETWORK HEALTH</span>
- <h1>SufraGreen analytics</h1>
- <p>Everything below is computed live from recorded shipments. Generated ${new Date().toLocaleString('en-GB')}.</p>
+ <span class="pill" data-ar="للأدمن بس · صحة الشبكة">ADMIN ONLY · NETWORK HEALTH</span>
+ <h1 data-ar="تحليلات سفرة خضراء">SufraGreen analytics</h1>
+ <p><span data-ar="كل اللي تحت محسوب لحظيًا من الشحنات المسجّلة. اتولّد في">Everything below is computed live from recorded shipments. Generated</span> ${new Date().toLocaleString('en-GB')}.</p>
 </div></div>
 <main class="wrap">
  <div class="grid">
-  <div class="card"><b>${Math.round(totalKg).toLocaleString()} kg</b><span>Diverted</span><i>fresh ${Math.round(freshKg)} · scraps ${Math.round(scrapKg)}</i></div>
-  <div class="card"><b>${meals.toLocaleString()}</b><span>Meals</span><i>from fresh surplus</i></div>
-  <div class="card"><b>${co2.toLocaleString()} kg</b><span>CO₂e avoided</span><i>2.4 kg per kg</i></div>
-  <div class="card"><b>${completed.length}</b><span>Completed handovers</span><i>${answerRate === null ? 'no answers yet' : answerRate + '% answered'} · avg ${avgMin} min to answer</i></div>
+  <div class="card"><b>${Math.round(totalKg).toLocaleString()} kg</b><span data-ar="اتحوّل">Diverted</span><i><span data-ar="طازج">fresh</span> ${Math.round(freshKg)} · <span data-ar="بواقي">scraps</span> ${Math.round(scrapKg)}</i></div>
+  <div class="card"><b>${meals.toLocaleString()}</b><span data-ar="وجبات">Meals</span><i data-ar="من الفائض الطازج">from fresh surplus</i></div>
+  <div class="card"><b>${co2.toLocaleString()} kg</b><span data-ar="انبعاثات CO₂e اتجنّبت">CO₂e avoided</span><i data-ar="٢٫٤ كجم لكل كجم">2.4 kg per kg</i></div>
+  <div class="card"><b>${completed.length}</b><span data-ar="تسليمات اكتملت">Completed handovers</span><i>${answerRate === null
+      ? '<span data-ar="لسه مفيش ردود">no answers yet</span>'
+      : '<span data-ar="' + answerRate + '% ردّوا">' + answerRate + '% answered</span>'} · <span data-ar="متوسط ${avgMin} دقيقة للرد">avg ${avgMin} min to answer</span></i></div>
  </div>
 
- <h2>Rescued volume, last six months</h2>
+ <h2 data-ar="حجم الإنقاذ في آخر ست شهور">Rescued volume, last six months</h2>
  <div class="panel"><div class="bars">${monthBars}</div></div>
 
  <div class="split">
   <div>
-   <h2>Top kitchens</h2>
-   <div class="panel">${kitchenRows || '<p class="muted">No kitchens yet.</p>'}</div>
+   <h2 data-ar="أكتر المطابخ">Top kitchens</h2>
+   <div class="panel">${kitchenRows || '<p class="muted" data-ar="لسه مفيش مطابخ.">No kitchens yet.</p>'}</div>
   </div>
   <div>
-   <h2>Partners</h2>
-   <div class="panel">${partnerRows || '<p class="muted">No partners yet.</p>'}</div>
+   <h2 data-ar="الجمعيات والشركاء">Partners</h2>
+   <div class="panel">${partnerRows || '<p class="muted" data-ar="لسه مفيش جمعيات.">No partners yet.</p>'}</div>
   </div>
  </div>
 
- <h2>Supply by neighbourhood</h2>
- <div class="panel">${hoodRows || '<p class="muted">No data yet.</p>'}</div>
+ <h2 data-ar="التوريد حسب المنطقة">Supply by neighbourhood</h2>
+ <div class="panel">${hoodRows || '<p class="muted" data-ar="لسه مفيش داتا.">No data yet.</p>'}</div>
 
- <h2>Needs attention</h2>
- <div class="panel">${attention.length ? '<ul>' + attention.join('') + '</ul>' : '<p class="muted">Nothing needs attention right now.</p>'}</div>
+ <h2 data-ar="محتاج انتباه">Needs attention</h2>
+ <div class="panel">${attention.length ? '<ul>' + attention.join('') + '</ul>' : '<p class="muted" data-ar="مفيش حاجة محتاجة انتباه دلوقتي.">Nothing needs attention right now.</p>'}</div>
 </main>
-<footer class="wrap">Signed in as an admin of SufraGreen. This page is not public and is not linked from the public impact page.</footer>
+<footer class="wrap" data-ar="إنت داخل كأدمن في سفرة خضراء. الصفحة دي مش عامة ومش متوصّلة من صفحة الأثر العامة.">Signed in as an admin of SufraGreen. This page is not public and is not linked from the public impact page.</footer>
+<script>(function(){var lang='en';try{lang=localStorage.getItem('sg_lang')==='ar'?'ar':'en';}catch(e){}
+var q=location.search;if(q.indexOf('lang=ar')>-1)lang='ar';else if(q.indexOf('lang=en')>-1)lang='en';
+if(lang!=='ar')return;var h=document.documentElement;h.lang='ar';h.dir='rtl';
+var els=document.querySelectorAll('[data-ar]');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute('data-ar');}
+var tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),tn;
+while((tn=tw.nextNode())){if(tn.nodeValue.indexOf(' kg')>-1)tn.nodeValue=tn.nodeValue.replace(/ kg/g,' كجم');}
+document.title='SufraGreen — تحليلات الشبكة';})();</script>
 </body></html>`;
 }
 

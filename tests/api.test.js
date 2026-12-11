@@ -45,6 +45,17 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(js.status, 200, 'i18n.js');
   });
 
+  await s.check('the analytics page is admin only and carries its Arabic copy', async () => {
+    const anonAnalytics = await anon.get('/admin/analytics');
+    eq(anonAnalytics.status, 403, 'anonymous analytics');
+    const c = client(base);
+    await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    const r = await c.get('/admin/analytics');
+    eq(r.status, 200, 'admin analytics');
+    includes(r.text, 'data-ar=', 'Arabic copy is in the page');
+    includes(r.text, 'تحليلات سفرة خضراء', 'Arabic heading present');
+  });
+
   await s.check('the status page loads in Arabic and carries its English copy', async () => {
     const r = await anon.get('/status');
     eq(r.status, 200, 'status page');

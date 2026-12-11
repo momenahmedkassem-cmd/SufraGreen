@@ -150,6 +150,37 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     }
   }
 
+  // ---------- the admin analytics page ----------
+  for (const lang of ['ar', 'en']) {
+    await s.check('the admin analytics page in ' + (lang === 'ar' ? 'Arabic' : 'English') + ' follows the site language and fits a phone', async () => {
+      const page = await browser.newPage();
+      await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+      await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+      await page.evaluate((l) => { try { localStorage.setItem('sg_lang', l); } catch (e) {} }, lang);
+      await page.setCookie({ name: 'sg_sid', value: sessions.admin, url: base });
+      await page.goto(base + '/admin/analytics', { waitUntil: 'networkidle2' });
+      await new Promise((r) => setTimeout(r, 900));
+      for (const w of WIDTHS) {
+        await page.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+        await new Promise((r) => setTimeout(r, 350));
+        const m = await page.evaluate(MEASURE);
+        ok(m.scrollWidth <= m.innerWidth + 1, w + 'px: page is ' + m.scrollWidth + ' wide but the screen is ' + m.innerWidth);
+      }
+      const body = await page.evaluate(() => document.body.innerText);
+      const dir = await page.evaluate(() => document.documentElement.dir);
+      if (lang === 'ar') {
+        eq(dir, 'rtl', 'direction');
+        ok(/تحليلات سفرة خضراء/.test(body), 'Arabic heading is on screen');
+        const found = await page.evaluate(LATIN_SWEEP);
+        const leaks = found.filter((t) => !isData(t, dataStrings));
+        ok(leaks.length === 0, 'untranslated text: ' + JSON.stringify(leaks.slice(0, 10)));
+      } else {
+        ok(/SufraGreen analytics/.test(body), 'English heading is on screen');
+      }
+      await page.close();
+    });
+  }
+
   // ---------- the status page is its own document too ----------
   for (const lang of ['ar', 'en']) {
     await s.check('the status page in ' + (lang === 'ar' ? 'Arabic' : 'English') + ' follows the site language and fits a phone', async () => {
