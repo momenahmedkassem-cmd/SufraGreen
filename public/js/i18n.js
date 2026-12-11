@@ -246,7 +246,7 @@
     /* ---------- فئات المطابخ والجمعيات ---------- */
     'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين',
     'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم',
-    'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع',
+    'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع', 'Collector': 'جامع', 'Kitchen': 'مطبخ', 'Bakery': 'مخبز', 'Hotel': 'فندق',
     'Meals + Compost': 'وجبات + بواقي', 'Organic Compost': 'بواقي',
     'Master Admin': 'أدمن', 'Open': 'افتح',
 
@@ -468,6 +468,14 @@
     [/^(Edible Meals|Organic Compost|Meals \+ Compost) • (.+)$/, function (full, label, rest) {
       var m = { 'Edible Meals': 'وجبات صالحة', 'Organic Compost': 'بواقي', 'Meals + Compost': 'وجبات + بواقي' };
       return (m[label] || label) + ' • ' + rest;
+    }],
+    [/^(.+?) \((Kitchen|Bakery|Hotel|Charity|Collector)\)$/, function (full, head, kind) {
+      var m = { Kitchen: 'مطبخ', Bakery: 'مخبز', Hotel: 'فندق', Charity: 'جمعية', Collector: 'جامع' };
+      return head + ' (' + (m[kind] || kind) + ')';
+    }],
+    [/^(.+?) · (Kitchen|Bakery|Hotel|Charity|Collector)$/, function (full, head, kind) {
+      var m = { Kitchen: 'مطبخ', Bakery: 'مخبز', Hotel: 'فندق', Charity: 'جمعية', Collector: 'جامع' };
+      return head + ' · ' + (m[kind] || kind);
     }],
     [/^Master Admin: (.+)$/, 'أدمن: $1'],
     [/^(Fresh Surplus|Organic Scraps) • (#\S+)$/, function (full, kind, id) {
