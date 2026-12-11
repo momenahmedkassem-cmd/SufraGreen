@@ -1,6 +1,6 @@
 {
   "name": "sufragreen-live",
-  "version": "1.19.2",
+  "version": "1.19.3",
   "private": true,
   "description": "SufraGreen — food-rescue platform for commercial kitchens (restaurants, hotels, bakeries, catering)",
   "main": "server/index.js",
