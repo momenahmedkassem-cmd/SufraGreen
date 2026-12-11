@@ -683,7 +683,7 @@
     var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null), n;
     while ((n = w.nextNode())) {
       var t = n.nodeValue || '';
-      var out = t.replace(EMOJI_RE, '').replace(/^\s+/, '');
+      var out = t.replace(EMOJI_RE, ' ').replace(/\s{2,}/g, ' ');
       if (out !== t) n.nodeValue = out;
     }
   }
