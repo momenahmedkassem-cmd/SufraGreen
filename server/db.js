@@ -8,8 +8,47 @@ const DATA_DIR = process.env.SG_DATA_DIR || path.join(__dirname, '..', 'data');
 const DB_FILE = path.join(DATA_DIR, 'sufragreen.db');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-const db = new DatabaseSync(DB_FILE);
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+// حماية من الكارثة الصامتة: لو ملف قاعدة البيانات اختفى وفيه نسخ احتياطية قديمة،
+// السيرفر ما بيفتحش نظام فاضي ويقول إن كل حاجة تمام — بيسجّل علامة واضحة،
+// والموقع بيوري تنبيه أحمر لصاحب المنصة.
+const MARK_FILE = path.join(DATA_DIR, '.db-recreated');
+function backupsPresent() {
+  try {
+    const dir = path.join(DATA_DIR, 'backups');
+    return fs.existsSync(dir) && fs.readdirSync(dir).length > 0;
+  } catch { return false; }
+}
+const dbExisted = fs.existsSync(DB_FILE);
+
+let db;
+try {
+  db = new DatabaseSync(DB_FILE);
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+} catch (e) {
+  console.error('\n  قاعدة البيانات مش مقروءة: ' + DB_FILE);
+  console.error('  ' + (e && e.message ? e.message : e));
+  console.error('\n  الملف تالف أو مش ملف قاعدة بيانات. الحل:');
+  console.error('    1) شوف النسخ الاحتياطية:  npm run backup -- --list');
+  console.error('    2) رجّع أحدث نسخة:        npm run restore ./backups/<اسم النسخة>');
+  console.error('\n  مفيش حاجة اتمسحت — السيرفر وقف قبل أي كتابة.\n');
+  process.exit(1);
+}
+
+if (!dbExisted && backupsPresent()) {
+  try {
+    fs.writeFileSync(MARK_FILE, new Date().toISOString() + '\n');
+    console.error('\n  تنبيه: ملف قاعدة البيانات كان مش موجود، والنظام فتح قاعدة جديدة فاضية.');
+    console.error('  فيه نسخ احتياطية في data/backups — راجعها قبل ما تكمل شغل.\n');
+  } catch { /* مش مشكلة لو العلامة مش اتكتبت */ }
+}
+
+function databaseRecreated() {
+  try { return fs.existsSync(MARK_FILE); } catch { return false; }
+}
+
+function clearRecreatedMark() {
+  try { fs.unlinkSync(MARK_FILE); return true; } catch { return false; }
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS fighters (
@@ -393,4 +432,4 @@ function notify(audience, refId, kind, title, body, donationId) {
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx };
+module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx, databaseRecreated, clearRecreatedMark };

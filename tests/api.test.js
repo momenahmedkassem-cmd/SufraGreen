@@ -308,6 +308,31 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(twice.status, 400, 'voiding twice is refused');
   });
 
+  await s.check('a missing database file does not come up silently as an empty system', async () => {
+    const { execFileSync } = require('node:child_process');
+    const fsx = require('node:fs');
+    const osx = require('node:os');
+    const pathx = require('node:path');
+    const root = pathx.join(__dirname, '..');
+    const runDb = (dir) => execFileSync(process.execPath, ['--no-warnings', '-e',
+      'const d=require("./server/db"); console.log(JSON.stringify({recreated:d.databaseRecreated()}));'],
+      { cwd: root, env: Object.assign({}, process.env, { SG_DATA_DIR: dir, SG_LOG_LEVEL: 'silent' }), encoding: 'utf8' });
+
+    // قاعدة جديدة جنب نسخ احتياطية قديمة = علامة واضحة
+    const dir = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'sg-recreated-'));
+    fsx.mkdirSync(pathx.join(dir, 'backups'), { recursive: true });
+    fsx.writeFileSync(pathx.join(dir, 'backups', 'old-backup.db'), 'x');
+    includes(runDb(dir), '"recreated":true', 'the flag is set when a database is recreated next to old backups');
+
+    // ملف تالف = يوقف بmessage مفهوم، مش يكمل
+    const bad = fsx.mkdtempSync(pathx.join(osx.tmpdir(), 'sg-corrupt-'));
+    fsx.writeFileSync(pathx.join(bad, 'sufragreen.db'), 'not a database at all');
+    let corrupt = null;
+    try { runDb(bad); } catch (e) { corrupt = e; }
+    ok(!!corrupt, 'a corrupt database stops the server');
+    includes(String((corrupt && (corrupt.stderr || corrupt.stdout)) || ''), 'npm run restore', 'the message says how to restore');
+  });
+
   await s.check('a kitchen that lost its code can ask for it, and the owner sees the request', async () => {
     const anon2 = client(base);
     const bad = await anon2.post('/api/code-requests', { kind: 'fighter', name: 'X', phone: '12' });

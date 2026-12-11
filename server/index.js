@@ -7,6 +7,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx } = require('./db');
 const { seed, seedIfEmpty, ensureMasterAdmin, displayDate, hashPassword, syncAdminPassword, MASTER_EMAIL, MASTER_CODE, PLACEHOLDER_PASS } = require('./seed');
+const { databaseRecreated, clearRecreatedMark } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -941,6 +942,14 @@ async function api(req, res, url) {
     return json(res, 201, { ok: true });
   }
 
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'dismiss-recreated') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    clearRecreatedMark();
+    audit('owner:' + session.ref_id, 'db.recreated_dismissed', 'settings', '1');
+    return json(res, 200, { ok: true });
+  }
+
   if (method === 'GET' && parts[0] === 'admin' && parts[1] === 'code-requests') {
     need(!!session, 'Sign in first.', 401);
     needOwner(session);
@@ -1652,6 +1661,12 @@ function ownerPageHtml(session) {
   </form>
  </div>
 
+ ${databaseRecreated() ? `<div style="background:#991b1b;color:#fff;border-radius:12px;padding:12px 14px;margin:12px 0;font-size:12px;line-height:1.7">
+  <b>تنبيه: قاعدة البيانات اتفتحت من جديد.</b> الملف كان مش موجود، فالنظام فتح قاعدة فاضية.
+  فيه نسخ احتياطية في <span style="font-family:monospace">data/backups</span> على السيرفر — رجّع أحدث نسخة قبل ما تكمل.
+  <button data-act="mark-clear" style="margin-top:8px;background:#fff;color:#991b1b;border:0;border-radius:8px;padding:6px 10px;font-weight:800;font-size:11px;cursor:pointer">فهمت، شيل التنبيه</button>
+ </div>` : ''}
+
  <h2>طلبات استرجاع الكود</h2>
  <div class="card">${codeRequests.length ? codeRequests.map((r) => `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b>` +
     `<span dir="auto">${r.kind === 'leader' ? 'جمعية/جامع' : 'مطبخ'} · ${escapeHtml(r.phone)}${r.note ? ' · ' + escapeHtml(r.note) : ''} · ${escapeHtml(r.createdAt)}</span></div>` +
@@ -1824,6 +1839,11 @@ function ownerPageHtml(session) {
     if (act === 'rw-delete') {
       post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
         .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'mark-clear') {
+      post('/api/admin/dismiss-recreated', {})
+        .then(function (r) { toast(r.status === 200 ? 'اتشال التنبيه' : 'مش عارف'); if (r.status === 200) setTimeout(function () { location.reload(); }, 400); });
       return;
     }
     if (act === 'cr-done') {
@@ -2333,6 +2353,7 @@ function healthPayload() {
     databaseError: dbError,
     dataDirWritable: writable,
     adminPasswordIsPlaceholder: isPlaceholderPassword(),
+    databaseRecreated: databaseRecreated(),
     backups: (() => {
       try { return fs.readdirSync(BACKUP_DIR).filter((f) => /^sufragreen-.*\.db$/.test(f)).length; } catch { return 0; }
     })(),
@@ -2375,7 +2396,7 @@ function backupInfo() {
 // صفحة الحالة: العام بيشوف إن النظام شغال بس، والأدمن بيشوف الأعداد والنسخ والمساحة
 function statusPayload(session) {
   const h = healthPayload();
-  const out = { ok: h.ok, version: h.version, uptimeSeconds: h.uptimeSeconds, database: h.database, databaseError: h.databaseError, dataDirWritable: h.dataDirWritable };
+  const out = { ok: h.ok, version: h.version, uptimeSeconds: h.uptimeSeconds, database: h.database, databaseError: h.databaseError, dataDirWritable: h.dataDirWritable, databaseRecreated: databaseRecreated() };
   const isAdmin = !!session && session.role === 'admin';
   if (!isAdmin) return out;
   const backups = backupInfo();
