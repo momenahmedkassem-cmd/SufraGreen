@@ -559,6 +559,19 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(still.status, 200, 'still signed in');
   });
 
+  // بعد فحص تغيير الباسورد بنرجّع باسورد الاختبار زي ما كان، عشان فحوصات المتصفح
+  // اللي بتشتغل بعده تدخل بنفس البيانات.
+  await s.check('the test password is restored for the browser checks', async () => {
+    const c = client(base);
+    const inNow = await c.post('/api/auth/admin', { email: adminEmail, password: 'NewOwnPass12345' });
+    eq(inNow.status, 200, 'sign in with the changed password');
+    const back = await c.post('/api/admin/password', { current: 'NewOwnPass12345', next: adminPassword });
+    eq(back.status, 200, 'password restored');
+    const again = client(base);
+    const ok2 = await again.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(ok2.status, 200, 'the original test password signs in again');
+  });
+
   return s;
 }
 

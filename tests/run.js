@@ -34,6 +34,10 @@ async function main() {
       }
     });
 
+    // الـ API الأول، وبعده المتصفح: فحوصات المتصفح بتقرأ الحالة اللي الـ API بيسيبها
+    // (زي قسيمة صادرة) من غير ما تكتب أي حاجة بنفسها.
+    results.push(await seededSuite({ base: seeded.base, dataDir: path.join(tmp, 'seeded'), adminEmail: ADMIN_EMAIL, adminPassword: ADMIN_PASSWORD }));
+
     if (!skipUi) {
       let uiReady = true;
       try { require.resolve('puppeteer-core'); } catch (e) { uiReady = false; }
@@ -51,8 +55,6 @@ async function main() {
         console.log('        (run npm install in this folder, or set CHROME_PATH)');
       }
     }
-
-    results.push(await seededSuite({ base: seeded.base, dataDir: path.join(tmp, 'seeded'), adminEmail: ADMIN_EMAIL, adminPassword: ADMIN_PASSWORD }));
   } finally {
     if (seeded) await seeded.stop();
   }

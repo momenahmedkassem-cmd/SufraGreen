@@ -10,7 +10,7 @@ const WIDTHS = [320, 360, 390];
 const SHOTS = process.env.SG_SHOT_DIR || '';
 
 // Symbols and language labels that are legitimately not translated.
-const DATA_WORDS = ['SufraGreen', 'QR', 'CSV', 'PIN', 'CO₂', 'EN', 'ع'];
+const DATA_WORDS = ['SufraGreen', 'QR', 'CSV', 'PIN', 'CO₂', 'EN', 'ع', 'Cairo'];
 
 // بعد ما بقى عندنا نوعين شركاء بس — جمعية خيرية وجامع — مفيش شاشة تعرض
 // "Organic Compost" كأنه نوع، ولا تقول "شركاء كمبوست".
@@ -27,7 +27,7 @@ async function collectDataStrings(base, adminEmail, adminPassword) {
   const out = [];
   // أسماء الشركاء في كتالوج المكافآت أسماء علم، مش واجهة — مش بنطالب بترجمتها
   const rw = await c.get('/api/admin/rewards');
-  if (rw.status === 200 && rw.json && rw.json.rewards) rw.json.rewards.forEach((x) => { if (x.brand) out.push(x.brand); });
+  if (rw.status === 200 && rw.json && rw.json.rewards) rw.json.rewards.forEach((x) => { if (x.brand) out.push(x.brand); if (x.item) out.push(x.item); });
   (function walk(v) {
     if (v == null) return;
     if (typeof v === 'string') { if (v.trim()) out.push(v.trim()); return; }
@@ -40,8 +40,12 @@ async function collectDataStrings(base, adminEmail, adminPassword) {
 function isData(text, dataStrings) {
   const t = text.trim();
   if (DATA_WORDS.includes(t)) return true;
+  // "📍 Cairo" أو "· Cairo": الرمز جنب الاسم مش كلام
+  if (DATA_WORDS.includes(t.replace(/[^\p{L}\p{N} .\-]/gu, '').trim())) return true;
   // CO2 and CO2e are written the same way inside an Arabic sentence
   if (!/[A-Za-z]/.test(t.split('CO₂e').join('').split('CO₂').join(''))) return true;
+  // كود قسيمة المكافأة حروف وأرقام لاتينية، وده بيانات مش واجهة
+  if (/^[A-Z0-9]{8}$/.test(t)) return true;
   // an email address or a link is somebody's data, not interface text
   if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(t)) return true;
   if (/https?:\/\//.test(t)) return true;
@@ -160,17 +164,42 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
           'a master/super role label is on screen: ' + JSON.stringify((screenText.match(/Master Admin|Master Leader|Super Admin|MASTER|أدمن رئيسي|أدمن المنصة/) || [''])[0]));
         noOldCompost(screenText, 'the ' + label + ' screen');
       });
+      if (role === 'fighter' && lang === 'ar') {
+        await s.check('a redeemed voucher shows a code the kitchen can tap to copy', async () => {
+          // القسيمة دي سابها فحص الـ API اللي بيشتغل قبل المتصفح
+          const page = await open('fighter', 'ar');
+          const info = await page.evaluate(() => {
+            const b = document.querySelector('.sg-copy-voucher');
+            if (!b) return { button: false };
+            const code = b.getAttribute('data-code');
+            b.click();
+            return { button: true, code };
+          });
+          ok(info.button, 'the voucher code is a tappable button');
+          if (info.button) {
+            ok(/^[A-Z0-9]{8}$/.test(info.code), 'the code on the button looks like a voucher: ' + info.code);
+            await new Promise((r) => setTimeout(r, 400));
+            const body = await page.evaluate(() => document.body.innerText);
+            ok(body.indexOf(info.code) > -1, 'the code is readable on the kitchen page');
+          }
+          await page.close();
+        });
+      }
       if (role === 'fighter') {
         await s.check(label + ': the kitchen sees its points card with example rewards locked', async () => {
           if (!page) { page = await open(role, lang); await page.setViewport({ width: 390, height: 844, isMobile: true }); }
           const info = await page.evaluate(() => {
             const el = document.getElementById('sgPoints');
-            return { card: !!el, text: el ? el.innerText : '',
-                     locked: el ? el.querySelectorAll('.sg-redeem').length : 0 };
+            if (!el) return { card: false };
+            const rows = Array.from(el.querySelectorAll('div.border'));
+            const demoRows = rows.filter((r) => /مثال|Example/.test(r.innerText));
+            return { card: true, text: el.innerText, demoRows: demoRows.length,
+                     demoWithButton: demoRows.filter((r) => r.querySelector('.sg-redeem')).length };
           });
           ok(info.card, 'the points card is on the kitchen page');
           ok(/مثال|Example/.test(info.text), 'the example rewards are labelled as examples');
-          eq(info.locked, 0, 'no example reward can be redeemed');
+          ok(info.demoRows > 0, 'the example rewards are listed');
+          eq(info.demoWithButton, 0, 'no example reward offers a redeem button');
         });
       }
       if (lang === 'ar') {

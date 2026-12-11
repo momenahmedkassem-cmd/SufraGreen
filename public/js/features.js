@@ -1380,11 +1380,25 @@
       if (vs.length) {
         html += '<div class="text-[11px] font-bold text-stone-700 pt-2">' + (ar ? 'قسايمك' : 'Your vouchers') + '</div>';
         html += vs.map(function (v) {
-          return '<div class="flex items-center justify-between text-[11px]"><span class="font-mono font-extrabold">' + v.code + '</span>' +
-            '<span class="text-stone-500">' + (v.status === 'void' ? (ar ? 'ملغي' : 'void') : (ar ? 'ينتهي ' : 'expires ') + String(v.expiresAt).slice(0, 10)) + '</span></div>';
+          var live = v.status !== 'void';
+          return '<div class="flex items-center justify-between gap-2 text-[11px]">' +
+            (live
+              ? '<button type="button" class="sg-copy-voucher font-mono font-extrabold underline decoration-dotted cursor-pointer" data-code="' + v.code + '">' + v.code + '</button>'
+              : '<span class="font-mono font-extrabold text-stone-400 line-through">' + v.code + '</span>') +
+            '<span class="text-stone-500">' + (v.status === 'void' ? (ar ? 'ملغي' : 'void') : (ar ? 'ينتهي ' : 'expires ') + String(v.expiresAt).slice(0, 10)) + '</span></div>' +
+            (live ? '<div class="text-[10px] text-stone-400">' + (ar ? 'اضغط على الكود عشان تنسخه' : 'Tap the code to copy it') + '</div>' : '');
         }).join('');
       }
       body.innerHTML = html;
+      body.querySelectorAll('.sg-copy-voucher').forEach(function (b) {
+        b.onclick = function () {
+          var code = b.getAttribute('data-code');
+          var done = function () { toast((ar ? 'اتنسخ الكود: ' : 'Copied: ') + code); };
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(code).then(done).catch(done);
+          } else { done(); }
+        };
+      });
       body.querySelectorAll('.sg-redeem').forEach(function (btn) {
         btn.onclick = function () {
           btn.disabled = true;
