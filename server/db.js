@@ -326,6 +326,12 @@ CREATE INDEX IF NOT EXISTS idx_outbox_owner ON push_outbox(owner_kind, owner_id,
     db.exec('ALTER TABLE leaders ADD COLUMN kind TEXT;');
     db.exec("UPDATE leaders SET kind = CASE WHEN specialty = 'compost' THEN 'collector' ELSE 'charity' END WHERE kind IS NULL OR kind = '';");
   }
+  // حالة المطبخ: مطبخ بيسجّل بنفسه بيبدأ 'pending' لحد ما صاحب المنصة يوافق،
+  // والمطابخ اللي موجودة أصلاً 'approved' (مفيش حد بيتقفل عليه الباب بالترقية).
+  const fcolsStatus = db.prepare('PRAGMA table_info(fighters)').all().map((c) => c.name);
+  if (!fcolsStatus.includes('status')) {
+    db.exec("ALTER TABLE fighters ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';");
+  }
   const fcolsKind = db.prepare('PRAGMA table_info(fighters)').all().map((c) => c.name);
   if (!fcolsKind.includes('kind')) {
     db.exec('ALTER TABLE fighters ADD COLUMN kind TEXT;');

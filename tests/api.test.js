@@ -572,6 +572,43 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(dflt.json.fighter.kind, 'kitchen', 'falls back to kitchen');
   });
 
+  await s.check('a kitchen that registers itself waits for the owner before its first pickup', async () => {
+    const c = client(base);
+    const made = await c.post('/api/fighters', { name: 'Self Registered Kitchen', kind: 'kitchen', neighborhood: 'Dokki' });
+    eq(made.status, 201, 'register');
+    eq(made.json.fighter.approved, false, 'it starts unapproved');
+    const blocked = await c.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Too early', weightKg: 3, useBy: futureIso(6), safetyOk: true
+    });
+    eq(blocked.status, 403, 'a pending kitchen cannot post a pickup');
+    includes(blocked.json.error, 'approve', 'and the message says why');
+    const notOwner = await leader.post('/api/admin/fighters/' + made.json.fighter.id + '/approve', {});
+    eq(notOwner.status, 403, 'a partner cannot approve a kitchen');
+    const approved = await admin.post('/api/admin/fighters/' + made.json.fighter.id + '/approve', {});
+    eq(approved.status, 200, 'the owner can approve it');
+    eq(approved.json.fighter.approved, true, 'it is approved now');
+    const twice = await admin.post('/api/admin/fighters/' + made.json.fighter.id + '/approve', {});
+    eq(twice.status, 400, 'approving twice is refused');
+    const allowed = await c.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Now it can', weightKg: 3, useBy: futureIso(6), safetyOk: true
+    });
+    eq(allowed.status, 201, 'and now it can post');
+  });
+
+  await s.check('a kitchen stays signed in far longer than the owner does', async () => {
+    const k = client(base);
+    const r = await k.post('/api/auth/fighter', { code: KITCHEN.code });
+    eq(r.status, 200, 'kitchen sign-in');
+    const kAge = Number((/Max-Age=([0-9]+)/.exec((r.setCookies || []).join(' ')) || [])[1] || 0);
+    ok(kAge > 90 * 86400, 'the kitchen cookie lasts months: ' + kAge);
+    const a = client(base);
+    const ar = await a.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(ar.status, 200, 'admin sign-in');
+    const aAge = Number((/Max-Age=([0-9]+)/.exec((ar.setCookies || []).join(' ')) || [])[1] || 0);
+    ok(aAge > 0 && aAge <= 31 * 86400, 'the owner cookie stays at a month: ' + aAge);
+    ok(kAge > aAge, 'the kitchen lasts longer than the owner');
+  });
+
   await s.check('a partner applies as charity or collector, and the kind survives approval', async () => {
     const applied = await client(base).post('/api/leader-requests', {
       name: 'Hand Collector', org: 'Solo', kind: 'collector', neighborhood: 'Dokki', phone: '01000000000'

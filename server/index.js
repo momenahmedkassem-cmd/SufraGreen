@@ -221,7 +221,7 @@ function getSession(req) {
     return null;
   }
   const idleMs = Number(row.last_seen_at ? now - new Date(row.last_seen_at).getTime() : 0);
-  if (row.last_seen_at && idleMs > CFG.sessionIdleDays * 864e5) {
+  if (row.last_seen_at && idleMs > idleDaysFor(row.role) * 864e5) {
     db.prepare('DELETE FROM sessions WHERE token = ?').run(id);
     return null;
   }
@@ -231,13 +231,25 @@ function getSession(req) {
   return row;
 }
 
+// المطبخ بيدخل من موبايله بكود من ٥ أرقام، ومينفعش يتقفل عليه كل شهر.
+// فجلسة المطبخ أطول بكتير من جلسة صاحب المنصة أو الجمعية.
+const ROLE_SESSION_DAYS = { fighter: Number(process.env.SG_FIGHTER_SESSION_DAYS || 180) };
+const ROLE_IDLE_DAYS = { fighter: Number(process.env.SG_FIGHTER_IDLE_DAYS || 120) };
+function sessionDaysFor(role) {
+  return ROLE_SESSION_DAYS[role] || SESSION_DAYS;
+}
+function idleDaysFor(role) {
+  return ROLE_IDLE_DAYS[role] || CFG.sessionIdleDays;
+}
+
 function setSession(req, res, role, refId) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = new Date();
-  const exp = new Date(now.getTime() + SESSION_DAYS * 864e5);
+  const days = sessionDaysFor(role);
+  const exp = new Date(now.getTime() + days * 864e5);
   db.prepare('INSERT INTO sessions (token, role, ref_id, created_at, expires_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)')
     .run(hashToken(token), role, refId || null, now.toISOString(), exp.toISOString(), now.toISOString());
-  res.setHeader('Set-Cookie', `sg_sid=${token}; ${cookieAttrs(req, SESSION_DAYS * 86400)}`);
+  res.setHeader('Set-Cookie', `sg_sid=${token}; ${cookieAttrs(req, days * 86400)}`);
   return token;
 }
 
@@ -257,8 +269,10 @@ function clearSessionsFor(refId, exceptToken) {
 function sweepSessions() {
   const now = new Date().toISOString();
   const idleCut = new Date(Date.now() - CFG.sessionIdleDays * 864e5).toISOString();
+  const fighterIdleCut = new Date(Date.now() - idleDaysFor('fighter') * 864e5).toISOString();
   db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(now);
-  db.prepare('DELETE FROM sessions WHERE last_seen_at IS NOT NULL AND last_seen_at < ?').run(idleCut);
+  db.prepare("DELETE FROM sessions WHERE role <> 'fighter' AND last_seen_at IS NOT NULL AND last_seen_at < ?").run(idleCut);
+  db.prepare("DELETE FROM sessions WHERE role = 'fighter' AND last_seen_at IS NOT NULL AND last_seen_at < ?").run(fighterIdleCut);
   db.prepare('DELETE FROM auth_attempts WHERE created_at < ?').run(new Date(Date.now() - 2 * 864e5).toISOString());
 }
 
@@ -269,7 +283,8 @@ function fighterOut(f) {
     id: f.id, code: f.code, category: f.category, name: f.name,
     kind, kindLabel: FIGHTER_KIND_LABELS[kind],
     neighborhood: f.neighborhood, address: f.address, mapUrl: f.map_url,
-    totalDonatedKg: Math.round(f.total_kg)
+    totalDonatedKg: Math.round(f.total_kg),
+    approved: (f.status || 'approved') === 'approved'
   };
 }
 function leaderOut(l, { withCode = true } = {}) {
@@ -820,13 +835,13 @@ async function api(req, res, url) {
     const category = kind;
     const id = nextId('fighters', 'F-', 101);
     const code = uniqueCode();
-    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`)
+    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')`)
       .run(id, code, category, kind, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString());
     setSession(req, res, 'fighter', id);
     audit('fighter:' + id, 'fighter.created', 'fighter', id);
     notify('admin', null, 'fighter.new', 'New kitchen registered · ' + name,
-      '#' + code + ' · ' + (str(body.neighborhood, 80) || 'no area') + ' — say hello and send them their code.', null);
+      '#' + code + ' · ' + (str(body.neighborhood, 80) || 'no area') + ' — approve it in /owner before they can post a pickup.', null);
     const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(id);
     return json(res, 201, { ok: true, fighter: fighterOut(f), ...bootstrapPayload({ role: 'fighter', ref_id: id }) });
   }
@@ -854,6 +869,8 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const fighter = db.prepare('SELECT * FROM fighters WHERE id = ?').get(session.ref_id);
     need(!!fighter, 'No kitchen with that code. Check the 5 digits.', 404);
+    need((fighter.status || 'approved') === 'approved',
+      'Your kitchen is waiting for the operator to approve it. You can look around now; posting a pickup opens as soon as it is approved.', 403);
     const leaderCode = str(body.leaderCode, 10);
     const leader = db.prepare("SELECT * FROM leaders WHERE code = ? AND status = 'approved'").get(leaderCode);
     need(!!leader, 'That partner account no longer exists.', 404);
@@ -1138,6 +1155,19 @@ async function api(req, res, url) {
       audit('owner:' + session.ref_id, 'voucher.voided', 'voucher', row.id);
     });
     return json(res, 200, { ok: true, vouchers: vouchersOut({}) });
+  }
+
+  // الموافقة على مطبخ سجّل بنفسه — صاحب المنصة بس
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'fighters' && parts[3] === 'approve') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(parts[2]);
+    need(!!f, 'That kitchen is gone.', 404);
+    need((f.status || 'approved') !== 'approved', 'That kitchen is already approved.');
+    db.prepare("UPDATE fighters SET status = 'approved' WHERE id = ?").run(f.id);
+    notify('fighter', f.id, 'fighter.approved', 'Your kitchen is approved', 'You can post your first pickup now. Post it from the app and a partner will answer.', null);
+    audit('owner:' + session.ref_id, 'fighter.approved', 'fighter', f.id);
+    return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)) });
   }
 
   // إلغاء شحنة — صاحب المنصة بس. للشحنات الواقفة اللي محدش بيتحرك فيها.
@@ -1618,6 +1648,7 @@ function ownerPageHtml(session) {
   const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id) || {};
   const kitchens = db.prepare(`SELECT f.id, f.code, f.name, f.kind, f.category, f.neighborhood, f.total_kg
     FROM fighters f ORDER BY f.total_kg DESC`).all();
+  const pendingKitchens = db.prepare("SELECT * FROM fighters WHERE COALESCE(status, 'approved') <> 'approved' ORDER BY created_at ASC").all();
   const partners = db.prepare('SELECT * FROM leaders WHERE is_master = 0 AND is_admin = 0 ORDER BY status, created_at DESC').all();
   const users = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 ORDER BY created_at ASC').all();
   const pending = db.prepare("SELECT * FROM leader_requests WHERE status = 'pending' ORDER BY created_at DESC").all();
@@ -1793,6 +1824,13 @@ function ownerPageHtml(session) {
    <button class="submit" type="submit">ضيف جمعية</button>
   </form>
  </div>
+
+ ${pendingKitchens.length ? `<h2>مطابخ مستنية الموافقة</h2>
+ <div class="card">${pendingKitchens.map((k) => `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b>` +
+   `<span dir="auto">#${escapeHtml(k.code)} · ${escapeHtml(k.neighborhood || 'من غير منطقة')} · ${escapeHtml(String(k.created_at).slice(0, 10))}</span></div>` +
+   `<span class="acts"><button class="act ok" data-act="kitchen-approve" data-id="${escapeHtml(k.id)}">وافق</button></span></div>`).join('')}
+  <div class="note">المطبخ بيسجّل بنفسه وياخد كود، لكن ميقدرش يبعت أول طلب استلام غير لما توافق من هنا. وافق بس على اللي عارفه أو اتأكدت منه.</div>
+ </div>` : ''}
 
  <h2>المطابخ</h2>
  <div class="card">${kitchenRows}</div>
@@ -1985,6 +2023,14 @@ function ownerPageHtml(session) {
     if (act === 'rw-delete') {
       post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
         .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'kitchen-approve') {
+      post('/api/admin/fighters/' + encodeURIComponent(id) + '/approve', {})
+        .then(function (r) {
+          toast(r.status === 200 ? 'اتوافق عليه' : ((r.body && r.body.error) || 'مش عارف'));
+          if (r.status === 200) setTimeout(function () { location.reload(); }, 600);
+        });
       return;
     }
     if (act === 'ship-cancel') {

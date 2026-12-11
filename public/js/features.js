@@ -380,6 +380,23 @@
         if (/^\s*\d[\d\s]*$/.test(inp.placeholder || '') && String(inp.placeholder).replace(/\s/g, '').length === 5) inp.placeholder = '•••••';
       });
     }
+    // مطبخ سجّل بنفسه ولسه مستني موافقة صاحب المنصة
+    var activeK = null;
+    if (state.mode === 'fighter') {
+      activeK = (state.fighters || []).find(function (f) { return f.code === state.activeFighterCode; }) || (state.fighters || [])[0];
+    }
+    if (activeK && activeK.approved === false && !document.getElementById('sgPendingKitchen')) {
+      var pbox = document.createElement('div');
+      pbox.id = 'sgPendingKitchen';
+      pbox.className = 'bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-1';
+      pbox.innerHTML = '<h3 class="text-sm font-extrabold text-amber-900">حسابك مستني موافقة صاحب المنصة</h3>' +
+        '<p class="text-[11px] text-amber-800 leading-relaxed">كودك شغال وتقدر تشوف كل حاجة، بس أول طلب استلام بيفتح بعد الموافقة. لو مستعجل، ابعت من صفحة «محتاج الكود؟» في الموقع.</p>' +
+        '<p class="text-[11px] text-amber-700">Your kitchen is waiting for the operator to approve it. Posting a pickup opens once it is approved.</p>';
+      var donate2 = root.querySelector('form[onsubmit*="sendDonation"]');
+      var anchor2 = donate2 ? (donate2.closest('div.bg-white') || donate2) : null;
+      if (anchor2 && anchor2.parentElement) anchor2.parentElement.insertBefore(pbox, anchor2);
+      else root.insertBefore(pbox, root.firstChild);
+    }
     if (noKitchens && state.mode === 'fighter' && !document.getElementById('sgNoKitchens')) {
       var box = document.createElement('div');
       box.id = 'sgNoKitchens';
