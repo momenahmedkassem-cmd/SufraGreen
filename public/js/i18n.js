@@ -443,6 +443,9 @@
       return (m[label] || label) + ' • ' + rest;
     }],
     [/^Master Admin: (.+)$/, 'أدمن رئيسي: $1'],
+    [/^(Fresh Surplus|Organic Scraps) • (#\S+)$/, function (full, kind, id) {
+      return (kind === 'Fresh Surplus' ? 'فائض طازج' : 'بواقي عضوية') + ' • ' + id;
+    }],
     [/^(\d+) backups? on the server · newest is less than an hour old$/, '$1 نسخة على السيرفر · أحدثها عمرها أقل من ساعة'],
     [/^(\d+) backups? on the server · newest is (\d+) hours? old$/, function (full, n, h) {
       var hn = Number(h);
@@ -552,6 +555,25 @@
     html.lang = lang === 'ar' ? 'ar' : 'en';
     html.dir = lang === 'ar' ? 'rtl' : 'ltr';
     document.body && document.body.classList.toggle('sg-ar', lang === 'ar');
+    injectBaseStyles();
+  }
+
+  // إصلاحات عرض بسيطة:
+  // ١) الجريد في التصميم الأصلي مالوش أعمدة على الموبايل، فالعمود الضمني كان بيكبر
+  //    لمحتواه والصفحة تبقى أعرض من الشاشة ٥٠ بكسل — فنحدد عمود واحد مرن على الموبايل بس.
+  // ٢) المودال الثابت كان يتزح لبره الشاشة في العربي فيتقص جزء منه.
+  function injectBaseStyles() {
+    if (document.getElementById('sgBaseFix')) return;
+    var s = document.createElement('style');
+    s.id = 'sgBaseFix';
+    s.textContent = [
+      '@media (max-width:1023px){.grid.lg\\:grid-cols-12{grid-template-columns:minmax(0,1fr)}}',
+      '@media (max-width:767px){.grid.md\\:grid-cols-2,.grid.md\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
+      '@media (max-width:639px){.grid.sm\\:grid-cols-2,.grid.sm\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
+      '#mainWorkspace input.flex-1{min-width:0}',
+      'html[dir="rtl"] #handoverModal{left:auto;right:0;width:100vw}'
+    ].join('\n');
+    document.head.appendChild(s);
   }
 
   var observer = null;
