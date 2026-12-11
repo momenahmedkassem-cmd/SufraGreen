@@ -602,14 +602,21 @@
     document.head.appendChild(s);
   }
 
+  var labelTimer = null;
+  function scheduleLabels() {
+    if (labelTimer) return;
+    labelTimer = setTimeout(function () { labelTimer = null; labelControls(); }, 200);
+  }
+
   var observer = null;
   function startObserver() {
-    if (observer || lang !== 'ar') return;
+    if (observer) return;
     observer = new MutationObserver(function (muts) {
       for (var i = 0; i < muts.length; i++) {
         var added = muts[i].addedNodes;
-        for (var j = 0; j < added.length; j++) walk(added[j]);
+        for (var j = 0; j < added.length; j++) { if (lang === 'ar') walk(added[j]); }
       }
+      scheduleLabels();
     });
     observer.observe(document.body, { childList: true, subtree: true });
   }
@@ -622,16 +629,45 @@
   };
   window.sgToggleLang = function () { window.sgSetLang(lang === 'ar' ? 'en' : 'ar'); };
 
+  // أسماء الأزرار والخانات لقارئ الشاشة: التصميم فيه أيقونات من غير كلام،
+  // والخانات جنبها عناوين مرئية مش مربوطة بيها. بنحط الأسماء دي في الكود
+  // من غير ما نلمس تصميم الصفحة نفسه.
+  function labelControls() {
+    var ar = lang === 'ar';
+    var map = {
+      'input[name="weightKg"]': ar ? 'الوزن بالكيلو' : 'Weight in kg',
+      'input[name="leaderCode"]': ar ? 'كود الجمعية' : 'Partner code',
+      'input[name="itemsDesc"]': ar ? 'وصف الأكل' : 'Food description',
+      'input[name="email"]': ar ? 'الإيميل' : 'Email',
+      'input[name="password"]': ar ? 'كلمة السر' : 'Password',
+      'input[name="code"]': ar ? 'الكود' : 'Code',
+      'select[name="atHour"]': ar ? 'الساعة' : 'Hour',
+      'select[name="days"]': ar ? 'الأيام' : 'Days',
+      'select[name="stream"]': ar ? 'نوع الطعام' : 'Food type',
+      '#sgBell': ar ? 'الإشعارات' : 'Notifications'
+    };
+    Object.keys(map).forEach(function (sel) {
+      var list = document.querySelectorAll(sel);
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i].getAttribute('aria-label') || list[i].getAttribute('data-sg-label')) {
+          list[i].setAttribute('aria-label', map[sel]);
+          list[i].setAttribute('data-sg-label', '1');
+        }
+      }
+    });
+  }
+
   function boot() {
     applyDirection();
-    if (lang !== 'ar') return;
-    walk(document.body);
+    labelControls();
     startObserver();
-    // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة كل شوية في أول ثانيتين
+    if (lang === 'ar') walk(document.body);
+    // بعض المكوّنات بتترسم بعد كده — نعيد الترجمة والأسماء كل شوية في أول ثواني
     var ticks = 0;
     var iv = setInterval(function () {
-      walk(document.body);
-      if (++ticks > 12) clearInterval(iv);
+      if (lang === 'ar') walk(document.body);
+      labelControls();
+      if (++ticks > 20) clearInterval(iv);
     }, 250);
   }
 
