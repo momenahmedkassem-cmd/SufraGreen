@@ -595,6 +595,35 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(allowed.status, 201, 'and now it can post');
   });
 
+  await s.check('a kitchen keeps the kind it chose, and the email it left is kept for later', async () => {
+    const c = client(base);
+    const made = await c.post('/api/fighters', {
+      name: 'Bakery Through The App', category: 'bakery', neighborhood: 'Zamalek', email: 'owner@bakery.example'
+    });
+    eq(made.status, 201, 'register');
+    eq(made.json.fighter.kind, 'bakery', 'the kind the form sent is kept');
+    const page = await admin.get('/owner');
+    includes(page.text, 'owner@bakery.example', 'the email shows on the owner page');
+    const applied = await client(base).post('/api/leader-requests', {
+      name: 'New Charity', org: 'Food Bank', kind: 'charity', phone: '01000000009', email: 'charity@example.org'
+    });
+    eq(applied.status, 201, 'application');
+    const page2 = await admin.get('/owner');
+    includes(page2.text, 'charity@example.org', 'the application email shows too');
+  });
+
+  await s.check('an unknown kitchen category from the database does not break the client', async () => {
+    const { DatabaseSync } = require('node:sqlite');
+    const dbx = new DatabaseSync(path.join(dataDir, 'sufragreen.db'));
+    dbx.prepare("UPDATE fighters SET category = 'flat' WHERE name = 'Bakery Through The App'").run();
+    dbx.close();
+    const b = await anon.get('/api/bootstrap');
+    eq(b.status, 200, 'bootstrap');
+    const f = (b.json.fighters || []).find((x) => x.name === 'Bakery Through The App');
+    ok(!!f, 'the kitchen is there');
+    eq(f.category, 'kitchen', 'the client gets a category it knows');
+  });
+
   await s.check('a kitchen stays signed in far longer than the owner does', async () => {
     const k = client(base);
     const r = await k.post('/api/auth/fighter', { code: KITCHEN.code });

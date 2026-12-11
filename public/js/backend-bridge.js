@@ -186,12 +186,14 @@
     if (!state.newFighterName.trim()) return;
     var addr = state.newFighterAddress.trim() || state.newFighterArea;
     var mUrl = buildMapLink(addr, state.newFighterMapUrl);
+    var emailEl = document.getElementById('sgKitchenEmail');
     api.post('/fighters', {
       name: state.newFighterName.trim(),
       category: state.newFighterCat,
       neighborhood: state.newFighterArea,
       address: addr,
-      mapUrl: mUrl
+      mapUrl: mUrl,
+      email: emailEl && emailEl.value ? emailEl.value.trim() : undefined
     }).then(function (payload) {
       applyPayload(payload);
       state.activeFighterCode = payload.fighter.code;
@@ -245,13 +247,15 @@
   window.submitLeaderApp = function (e) {
     if (e) e.preventDefault();
     if (!state.appName.trim() || !state.appOrg.trim()) return;
+    var appEmail = document.getElementById('sgLeaderEmail');
     api.post('/leader-requests', {
       name: state.appName.trim(),
       org: state.appOrg.trim(),
       kind: state.appSpec === 'compost' ? 'collector' : 'charity',
       specialty: state.appSpec,
       neighborhood: state.appArea,
-      phone: state.appPhone.trim() || '01000000000'
+      phone: state.appPhone.trim() || '01000000000',
+      email: appEmail && appEmail.value ? appEmail.value.trim() : undefined
     }).then(function () {
       state.appName = '';
       state.appOrg = '';

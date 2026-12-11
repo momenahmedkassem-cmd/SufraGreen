@@ -328,6 +328,15 @@ CREATE INDEX IF NOT EXISTS idx_outbox_owner ON push_outbox(owner_kind, owner_id,
   }
   // حالة المطبخ: مطبخ بيسجّل بنفسه بيبدأ 'pending' لحد ما صاحب المنصة يوافق،
   // والمطابخ اللي موجودة أصلاً 'approved' (مفيش حد بيتقفل عليه الباب بالترقية).
+  // إيميل اختياري للمطبخ وللجمعية — قناة تانية للتنبيهات بعدين
+  const fcolsEmail = db.prepare('PRAGMA table_info(fighters)').all().map((c) => c.name);
+  if (!fcolsEmail.includes('email')) {
+    db.exec('ALTER TABLE fighters ADD COLUMN email TEXT;');
+  }
+  const rcolsEmail = db.prepare('PRAGMA table_info(leader_requests)').all().map((c) => c.name);
+  if (!rcolsEmail.includes('email')) {
+    db.exec('ALTER TABLE leader_requests ADD COLUMN email TEXT;');
+  }
   const fcolsStatus = db.prepare('PRAGMA table_info(fighters)').all().map((c) => c.name);
   if (!fcolsStatus.includes('status')) {
     db.exec("ALTER TABLE fighters ADD COLUMN status TEXT NOT NULL DEFAULT 'approved';");

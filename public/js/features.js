@@ -20,6 +20,16 @@
     FIGHTER_CATEGORIES.catering = { id: 'catering', label: 'Catering', singular: 'Catering', icon: 'utensils-crossed', badgeBg: 'bg-orange-100 text-orange-900' };
   } catch (e) {}
 
+  // شبكة أمان: أي نوع مطبخ ييجي من السيرفر ومش في الكاتالوج بيتضاف بدل ما الشاشة تقع
+  function ensureCategory(id) {
+    if (!id || FIGHTER_CATEGORIES[id]) return;
+    FIGHTER_CATEGORIES[id] = { id: id, label: 'Kitchens', singular: 'Kitchen', icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' };
+  }
+  try {
+    (state.fighters || []).forEach(function (f) { ensureCategory(f && f.category); });
+  } catch (e) {}
+  window.SG_ENSURE_CATEGORY = ensureCategory;
+
   var WINDOWS = ['Today 5–7 PM', 'Today 8–10 PM', 'Tomorrow 7–9 AM', 'Tomorrow 12–2 PM'];
 
   /* ---------- وسوم السلامة الغذائية ---------- */
@@ -1351,6 +1361,37 @@
     root.insertBefore(box, root.firstChild);
   }
 
+  // إيميل اختياري في فورم تسجيل المطبخ وفورم انضمام الجمعية — قناة تانية للتنبيهات
+  function emailFields(root) {
+    if (!root) return;
+    var kitchenForm = root.querySelector('form[onsubmit*="createFighter"]');
+    if (kitchenForm && !document.getElementById('sgKitchenEmail')) {
+      var ki = document.createElement('input');
+      ki.id = 'sgKitchenEmail';
+      ki.type = 'email';
+      ki.inputMode = 'email';
+      ki.autocomplete = 'email';
+      ki.placeholder = 'إيميلك (اختياري)';
+      ki.className = 'w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white';
+      var kbtn = kitchenForm.querySelector('button[type=submit]') || kitchenForm.lastElementChild;
+      if (kbtn && kbtn.parentElement) kbtn.parentElement.insertBefore(ki, kbtn);
+      else kitchenForm.appendChild(ki);
+    }
+    var appForm = root.querySelector('form[onsubmit*="submitLeaderApp"]');
+    if (appForm && !document.getElementById('sgLeaderEmail')) {
+      var ai = document.createElement('input');
+      ai.id = 'sgLeaderEmail';
+      ai.type = 'email';
+      ai.inputMode = 'email';
+      ai.autocomplete = 'email';
+      ai.placeholder = 'إيميلك (اختياري)';
+      ai.className = 'w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white';
+      var abtn = appForm.querySelector('button[type=submit]') || appForm.lastElementChild;
+      if (abtn && abtn.parentElement) abtn.parentElement.insertBefore(ai, abtn);
+      else appForm.appendChild(ai);
+    }
+  }
+
   function pushStrip(root) {
     if (!state.sessionRole || !root) return;
     if (document.getElementById('sgPushStrip')) return;
@@ -1464,6 +1505,7 @@
       }
       if (mode === 'fighter') pointsCard();
       if (mode === 'fighter') pendingKitchenStrip(root);
+      emailFields(root);
       pushStrip(root);
       hideDemoReset();
       if (mode === 'leader' || mode === 'admin') lostCodeBeside();

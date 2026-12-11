@@ -277,10 +277,19 @@ function sweepSessions() {
 }
 
 // ---------- data shapers (أسماء الحقول زي ما التصميم بيستخدمها بالظبط) ----------
+// الواجهة عندها كاتالوج بأنواع المطابخ (kitchen/bakery/hotel/restaurant/catering).
+// أي قيمة تانية في قاعدة البيانات (صفوف قديمة، نوع جديد) كانت بتكسر الشاشة،
+// فبنبعت للواجهة قيمة تعرفها.
+const CLIENT_FIGHTER_CATEGORIES = new Set(['kitchen', 'bakery', 'hotel', 'restaurant', 'catering']);
+function clientCategory(raw) {
+  const c = String(raw || '').toLowerCase();
+  return CLIENT_FIGHTER_CATEGORIES.has(c) ? c : 'kitchen';
+}
+
 function fighterOut(f) {
   const kind = fighterKind(f);
   return {
-    id: f.id, code: f.code, category: f.category, name: f.name,
+    id: f.id, code: f.code, category: clientCategory(f.category), name: f.name,
     kind, kindLabel: FIGHTER_KIND_LABELS[kind],
     neighborhood: f.neighborhood, address: f.address, mapUrl: f.map_url,
     totalDonatedKg: Math.round(f.total_kg),
@@ -308,7 +317,7 @@ function donationOut(d) {
   const useByMs = d.use_by ? new Date(d.use_by).getTime() : null;
   return {
     id: d.id,
-    fighterCode: d.fighter_code, fighterName: d.fighter_name, fighterCategory: d.fighter_category,
+    fighterCode: d.fighter_code, fighterName: d.fighter_name, fighterCategory: clientCategory(d.fighter_category),
     leaderCode: d.leader_code, leaderName: d.leader_name,
     stream: d.stream, itemsDesc: d.items_desc, weightKg: d.weight_kg,
     pickupLocation: d.pickup_location, mapUrl: d.map_url, notes: d.notes,
@@ -675,6 +684,13 @@ function waLink(phone, text) {
   return 'https://wa.me/' + n + '?text=' + encodeURIComponent(text || '');
 }
 
+// إيميل اختياري: بنقبله لو شكله معقول، وبنخزنه زي ما هو (من غير تأكيد ملكية)
+function cleanEmail(v) {
+  const e = String(v || '').trim().toLowerCase();
+  if (!e || e.length > 160) return null;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e) ? e : null;
+}
+
 function pointsRates() {
   const row = db.prepare('SELECT fresh_rate, scraps_rate FROM points_config WHERE id = 1').get();
   return { fresh: row ? row.fresh_rate : 20, scraps: row ? row.scraps_rate : 5 };
@@ -831,13 +847,16 @@ async function api(req, res, url) {
     const body = await readBody(req);
     const name = str(body.name, 120);
     need(name, 'Add the kitchen name.');
-    const kind = FIGHTER_KINDS.includes(body.kind) ? body.kind : 'kitchen';
+    // الواجهة بتبعت النوع في category (مش kind)، وقبل كده كان بيتجاهله
+    // فكل مطبخ كان بيتسجل 'kitchen' حتى لو اختار مخبز أو فندق.
+    const kind = FIGHTER_KINDS.includes(body.kind) ? body.kind
+      : (FIGHTER_KINDS.includes(body.category) ? body.category : 'kitchen');
     const category = kind;
     const id = nextId('fighters', 'F-', 101);
     const code = uniqueCode();
-    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending')`)
-      .run(id, code, category, kind, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString());
+    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at, status, email)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'pending', ?)`)
+      .run(id, code, category, kind, name, str(body.neighborhood, 80), str(body.address, 200), str(body.mapUrl, 500), new Date().toISOString(), cleanEmail(body.email));
     setSession(req, res, 'fighter', id);
     audit('fighter:' + id, 'fighter.created', 'fighter', id);
     notify('admin', null, 'fighter.new', 'New kitchen registered · ' + name,
@@ -854,9 +873,9 @@ async function api(req, res, url) {
     const specialty = kind === 'collector' ? 'compost' : 'charity';
     const id = nextId('leader_requests', 'REQ-', 501);
     // النوع بيتحفظ في specialty (charity/compost) والقراءة بتحوّله لنوع (charity/collector)
-    db.prepare(`INSERT INTO leader_requests (id, name, org, specialty, neighborhood, phone, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)`)
-      .run(id, name, org, specialty, str(body.neighborhood, 80), str(body.phone, 30) || '01000000000', new Date().toISOString());
+    db.prepare(`INSERT INTO leader_requests (id, name, org, specialty, neighborhood, phone, status, created_at, email)
+                VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+      .run(id, name, org, specialty, str(body.neighborhood, 80), str(body.phone, 30) || '01000000000', new Date().toISOString(), cleanEmail(body.email));
     audit('public', 'leader.requested', 'leader_request', id);
     notify('admin', null, 'partner.requested', 'New partner application · ' + name,
       org + ' · ' + PARTNER_KIND_LABELS[kind] + (str(body.neighborhood, 80) ? ' · ' + str(body.neighborhood, 80) : '') + ' — approve it to issue their code.', null);
@@ -1700,7 +1719,7 @@ function ownerPageHtml(session) {
   }).join('') || '<p class="muted">مفيش جمعيات لسه.</p>';
   const appRows = pending.map((r) => {
     const k = partnerKind(r);
-    return `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b><span dir="auto">${escapeHtml(r.org || '')} · ${kindAr[k]} · ${escapeHtml(r.neighborhood || '')}</span></div>` +
+    return `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b><span dir="auto">${escapeHtml(r.org || '')} · ${kindAr[k]} · ${escapeHtml(r.neighborhood || '')}${r.email ? ' · ' + escapeHtml(r.email) : ''}</span></div>` +
       `<span class="acts"><button class="act ok" data-act="approve" data-id="${r.id}">اعتمد</button>` +
       `<button class="act warn" data-act="reject" data-id="${r.id}">ارفض</button></span></div>`;
   }).join('') || '<p class="muted">مفيش طلبات مستنية.</p>';
@@ -1827,7 +1846,7 @@ function ownerPageHtml(session) {
 
  ${pendingKitchens.length ? `<h2>مطابخ مستنية الموافقة</h2>
  <div class="card">${pendingKitchens.map((k) => `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b>` +
-   `<span dir="auto">#${escapeHtml(k.code)} · ${escapeHtml(k.neighborhood || 'من غير منطقة')} · ${escapeHtml(String(k.created_at).slice(0, 10))}</span></div>` +
+   `<span dir="auto">#${escapeHtml(k.code)} · ${escapeHtml(k.neighborhood || 'من غير منطقة')}${k.email ? ' · ' + escapeHtml(k.email) : ''} · ${escapeHtml(String(k.created_at).slice(0, 10))}</span></div>` +
    `<span class="acts"><button class="act ok" data-act="kitchen-approve" data-id="${escapeHtml(k.id)}">وافق</button></span></div>`).join('')}
   <div class="note">المطبخ بيسجّل بنفسه وياخد كود، لكن ميقدرش يبعت أول طلب استلام غير لما توافق من هنا. وافق بس على اللي عارفه أو اتأكدت منه.</div>
  </div>` : ''}
