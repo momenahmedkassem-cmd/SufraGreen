@@ -326,6 +326,74 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(notOwner.status, 403, 'a partner cannot send a test push');
   });
 
+  await s.check('the owner can run a health check on demand, and only the owner', async () => {
+    const anonCheck = await anon.post('/api/admin/health/check', {});
+    eq(anonCheck.status, 401, 'a visitor cannot run a health check');
+    const notOwner = await fighter.post('/api/admin/health/check', {});
+    eq(notOwner.status, 403, 'a kitchen cannot run a health check');
+    const r = await admin.post('/api/admin/health/check', {});
+    eq(r.status, 200, 'status');
+    eq(r.json.ok, true, 'a healthy install reports no problems');
+    eq(Array.isArray(r.json.problems), true, 'problems is a list');
+    eq(r.json.problems.length, 0, 'nothing to report');
+    eq(typeof r.json.devices, 'number', 'the device count comes back');
+    const page = await admin.get('/owner');
+    eq(page.status, 200, 'owner page');
+    includes(page.text, 'فحص النظام', 'the owner page shows the health card');
+    includes(page.text, 'كله تمام', 'and says the last check was clean');
+  });
+
+  await s.check('a real problem at check time reaches the owner once, not every hour', async () => {
+    const fsx = require('node:fs');
+    const bdir = path.join(dataDir, 'backups');
+    fsx.mkdirSync(bdir, { recursive: true });
+    // نسخة قديمة (٣ أيام) عشان الفحص يلاقي حاجة تستاهل تنبيه
+    const stale = path.join(bdir, 'sufragreen-2099-01-01-000000.db');
+    fsx.writeFileSync(stale, 'not really a database');
+    const threeDaysAgo = new Date(Date.now() - 3 * 864e5);
+    fsx.utimesSync(stale, threeDaysAgo, threeDaysAgo);
+    try {
+      const first = await admin.post('/api/admin/health/check', {});
+      eq(first.status, 200, 'status');
+      eq(first.json.ok, false, 'a stale backup counts as a problem');
+      ok(first.json.problems.some((p) => p.code === 'oldbackup'), 'the problem is named');
+      eq(first.json.alerted, true, 'the owner is alerted the first time');
+      // الصندوق فيه إشعارات قديمة من فحوصات تانية — بنقرا لحد ما نلاقي تنبيه الفحص
+      const seen = [];
+      for (let i = 0; i < 12; i++) {
+        const pending = await admin.get('/api/push/pending');
+        eq(pending.status, 200, 'the owner reads the push queue');
+        if (!pending.json.item) break;
+        seen.push(pending.json.item.title);
+      }
+      ok(seen.some((t) => String(t).includes('فحص النظام')), 'the alert reaches the owner in Arabic: got ' + JSON.stringify(seen));
+      const second = await admin.post('/api/admin/health/check', {});
+      eq(second.json.alerted, false, 'the same problem does not alert again within six hours');
+    } finally {
+      fsx.rmSync(stale, { force: true });
+    }
+    const clean = await admin.post('/api/admin/health/check', {});
+    eq(clean.json.ok, true, 'once the stale copy is gone the check is clean again');
+  });
+
+  await s.check("the owner's own phone is the one that gets the owner notifications", async () => {
+    const sub = await admin.post('/api/push/subscribe', {
+      subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/owner-phone-1', keys: { p256dh: 'x', auth: 'y' } }
+    });
+    eq(sub.status, 201, 'the owner can switch notifications on');
+    const test = await admin.post('/api/admin/push/test', {});
+    eq(test.status, 200, 'status');
+    ok(test.json.subscriptions >= 1, 'the test counts the owner device: got ' + test.json.subscriptions);
+    const seen = [];
+    for (let i = 0; i < 12; i++) {
+      const pending = await admin.get('/api/push/pending');
+      eq(pending.status, 200, 'status');
+      if (!pending.json.item) break;
+      seen.push(pending.json.item.title);
+    }
+    ok(seen.some((t) => String(t).includes('إشعار')), 'the owner reads his own queue: got ' + JSON.stringify(seen));
+  });
+
   await s.check('a missing database file does not come up silently as an empty system', async () => {
     const { execFileSync } = require('node:child_process');
     const fsx = require('node:fs');

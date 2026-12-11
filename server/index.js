@@ -729,6 +729,16 @@ function needOwner(session) {
   need(ownerOf(session), 'Only the account owner can do that.', 403);
 }
 
+// الجهاز بيتسجل باسم اللي بيتبعت له الإشعار، مش باسم الدور: صاحب المنصة اسمه
+// 'owner' (زي ما notify('admin') بيبعت)، والمطبخ 'fighter'، والجمعية 'leader'.
+// قبل كده جلسة الأدمن كانت بتتسجل 'leader'، فإشعارات صاحب المنصة مكانت
+// بتوصلش تليفونه خالص.
+function pushTargetFor(session) {
+  if (session.role === 'fighter') return { kind: 'fighter', id: String(session.ref_id) };
+  if (ownerOf(session)) return { kind: 'owner', id: 'owner' };
+  return { kind: 'leader', id: String(session.ref_id) };
+}
+
 // ---------- routes ----------
 async function api(req, res, url) {
   const parts = url.pathname.replace(/^\/api\/?/, '').split('/').filter(Boolean);
@@ -936,8 +946,9 @@ async function api(req, res, url) {
     const body = await readBody(req, 16 * 1024);
     const sub = body && body.subscription;
     need(!!sub && typeof sub.endpoint === 'string' && sub.endpoint.length > 10, 'That subscription is not valid.');
-    const kind = session.role === 'fighter' ? 'fighter' : 'leader';
-    const ownerId = session.ref_id;
+    const target = pushTargetFor(session);
+    const kind = target.kind;
+    const ownerId = target.id;
     db.prepare(`INSERT INTO push_subscriptions (owner_kind, owner_id, endpoint, p256dh, auth, created_at)
                 VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(endpoint) DO UPDATE SET owner_kind = excluded.owner_kind, owner_id = excluded.owner_id, failures = 0`)
@@ -956,11 +967,23 @@ async function api(req, res, url) {
   // الـ service worker بيسأل هنا لما يوصله إشعار
   if (method === 'GET' && parts[0] === 'push' && parts[1] === 'pending') {
     need(!!session, 'Sign in first.', 401);
-    const kind = session.role === 'fighter' ? 'fighter' : 'leader';
+    const target = pushTargetFor(session);
     const row = db.prepare('SELECT * FROM push_outbox WHERE owner_kind = ? AND owner_id = ? AND seen_at IS NULL ORDER BY id ASC LIMIT 1')
-      .get(kind, String(session.ref_id));
+      .get(target.kind, target.id);
     if (row) db.prepare('UPDATE push_outbox SET seen_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
     return json(res, 200, { ok: true, item: row ? { title: row.title, body: row.body, link: row.link } : null });
+  }
+
+  // فحص النظام دلوقتي — صاحب المنصة بس
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'health' && parts[2] === 'check') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const result = runHealthCheck();
+    const alerted = announceHealth(result);
+    return json(res, 200, {
+      ok: result.ok, problems: result.problems, checkedAt: result.at,
+      alerted, devices: ownerPushDevices()
+    });
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'push' && parts[2] === 'test') {
@@ -1678,6 +1701,24 @@ function ownerPageHtml(session) {
   <div class="num"><b>${counts.pendingApps}</b><span>طلبات مستنية</span></div>
  </div>
 
+ <h2>فحص النظام</h2>
+ <div class="card">${(() => {
+   const h = lastHealthCheck();
+   const devices = ownerPushDevices();
+   const state = !h
+     ? '<b>لسه مفيش فحص</b><span>الفحص بيلفّ لوحده كل ساعة، وكامل كل يوم ٢ بالليل.</span>'
+     : (h.ok
+       ? `<b style="color:#065f46">كله تمام</b><span>آخر فحص: ${escapeHtml(healthWhen(h.at))}</span>`
+       : `<b style="color:#991b1b">محتاج انتباه</b><span>آخر فحص: ${escapeHtml(healthWhen(h.at))}</span>` +
+         h.problems.map((p) => `<span>• ${escapeHtml(p.text)}</span>`).join(''));
+   const devicesLine = devices
+     ? `<b>${devices}</b><span>جهاز موصول بالإشعارات</span>`
+     : '<b>مفيش جهاز</b><span>افتح الموقع من الموبايل وفعّل الإشعارات، عشان تنبيه الفحص يوصلك.</span>';
+   return `<div class="row"><div>${state}</div><span class="acts"><button class="act" data-act="health-check">افحص دلوقتي</button></span></div>` +
+     `<div class="row"><div>${devicesLine}</div></div>` +
+     `<div class="note">الفحص بيشوف: قاعدة البيانات، مجلد البيانات، آخر نسخة احتياطية، المساحة، وكلمة سر صاحب المنصة. لو فيه مشكلة بتوصلك رسالة على الموبايل وعلى الموقع، ولو كله تمام مفيش إزعاج.</div>`;
+ })()}</div>
+
  <h2>طلبات الانضمام المستنية</h2>
  <div class="card">${appRows}</div>
 
@@ -1883,6 +1924,15 @@ function ownerPageHtml(session) {
     if (act === 'rw-delete') {
       post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
         .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'health-check') {
+      post('/api/admin/health/check', {})
+        .then(function (r) {
+          if (r.status !== 200) { toast('مش عارف أفحص'); return; }
+          toast(r.body.ok ? 'كله تمام' : 'فيه ' + r.body.problems.length + ' مشكلة — التفاصيل تحت');
+          setTimeout(function () { location.reload(); }, 900);
+        });
       return;
     }
     if (act === 'mark-clear') {
@@ -2382,6 +2432,118 @@ function startAutoBackups() {
   setInterval(tick, 36e5).unref();
 }
 
+// ---------- فحص صحي ذاتي ----------
+// فحص كل ساعة، وفحص كامل كل يوم الساعة ٢ بالليل بتوقيت القاهرة. لو فيه مشكلة،
+// الإشعار بيروح للموبايل (Web Push) وفي صندوق صاحب المنصة كمان — والنص بيقول
+// المشكلة بالعربي وإيه اللي يتعمل. لو كله تمام، مفيش إشعار خالص (مفيش إزعاج).
+const HEALTH_TZ = process.env.SG_HEALTH_TZ || 'Africa/Cairo';
+const HEALTH_DAILY_HOUR = Math.min(23, Math.max(0, Number(process.env.SG_HEALTH_HOUR || 2)));
+
+function clockInHealthTz(d) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: HEALTH_TZ, hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  }).formatToParts(d || new Date());
+  const get = (t) => { const p = parts.find((x) => x.type === t); return p ? p.value : '00'; };
+  const h = Number(get('hour')) % 24; // بعض إصدارات ICU بترجّع 24 عند منتصف الليل
+  return { day: `${get('year')}-${get('month')}-${get('day')}`, hour: h, minute: Number(get('minute')) };
+}
+
+function healthWhen(iso) {
+  try {
+    return new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
+      timeZone: HEALTH_TZ, day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true
+    }).format(new Date(iso));
+  } catch (e) { return String(iso || ''); }
+}
+
+function healthProblems() {
+  const out = [];
+  let dbOk = true, dbError = null;
+  try { db.prepare('SELECT 1').get(); } catch (e) { dbOk = false; dbError = e.message; }
+  if (!dbOk) out.push({ code: 'db', text: 'قاعدة البيانات مش بترد: ' + String(dbError || '').slice(0, 140) });
+  try { fs.accessSync(DATA_DIR, fs.constants.W_OK); } catch (e) {
+    out.push({ code: 'datadir', text: 'مجلد البيانات مش قابل للكتابة — أي حفظ جديد هيضيع.' });
+  }
+  if (databaseRecreated()) {
+    out.push({ code: 'recreated', text: 'قاعدة البيانات اتفتحت فاضية من جديد — ارجع لأحدث نسخة احتياطية.' });
+  }
+  const b = backupInfo();
+  // أول نسخة بتتعمل بعد دقيقة من التشغيل — فمش عيب إن مفيش نسخة في أول عشر دقايق
+  const upMinutes = (Date.now() - startedAt) / 60000;
+  if (!b.count && upMinutes > 10) out.push({ code: 'nobackup', text: 'مفيش أي نسخة احتياطية لسه.' });
+  else if (b.count && b.newest) {
+    const ageH = Math.round((Date.now() - new Date(b.newest).getTime()) / 36e5);
+    if (ageH > 36) out.push({ code: 'oldbackup', text: `آخر نسخة احتياطية بقالها ${ageH} ساعة.` });
+  }
+  const bytes = dataDirBytes();
+  if (bytes > 700 * 1024 * 1024) {
+    out.push({ code: 'disk', text: `المساحة المستخدمة ${Math.round(bytes / 1048576)} ميجا من الجيجا المتاحة.` });
+  }
+  if (isPlaceholderPassword()) {
+    out.push({ code: 'password', text: 'كلمة سر صاحب المنصة لسه الباسورد المؤقت.' });
+  }
+  return out;
+}
+
+function ownerPushDevices() {
+  try { return db.prepare("SELECT COUNT(*) c FROM push_subscriptions WHERE owner_kind = 'owner'").get().c; } catch (e) { return 0; }
+}
+
+function runHealthCheck() {
+  const problems = healthProblems();
+  const result = { at: new Date().toISOString(), ok: problems.length === 0, problems };
+  try { setSetting('health_last_check', JSON.stringify(result)); } catch (e) { /* الفحص نفسه أهم */ }
+  if (problems.length) {
+    try { audit('system', 'health.problems', 'system', problems.map((p) => p.code).join(',')); } catch (e) {}
+  }
+  return result;
+}
+
+function lastHealthCheck() {
+  try { return JSON.parse(setting('health_last_check', '') || 'null'); } catch (e) { return null; }
+}
+
+// بينبّه مرة واحدة لكل مجموعة مشاكل، وبيسكت ٦ ساعات قبل ما يكرر نفس التنبيه
+function announceHealth(result) {
+  if (!result || result.ok) return false;
+  const key = result.problems.map((p) => p.code).sort().join(',');
+  let last = null;
+  try { last = JSON.parse(setting('health_last_alert', '') || 'null'); } catch (e) { last = null; }
+  if (last && last.key === key && Date.now() - new Date(last.at).getTime() < 6 * 36e5) return false;
+  try { setSetting('health_last_alert', JSON.stringify({ key, at: result.at })); } catch (e) {}
+  const body = result.problems.map((p) => '• ' + p.text).join('\n');
+  try {
+    notify('admin', null, 'system.health', 'فحص النظام: محتاج انتباه', body, null);
+  } catch (e) { console.error('[health] could not notify: ' + e.message); }
+  try { audit('system', 'health.alert', 'system', key); } catch (e) {}
+  return true;
+}
+
+let lastHealthRunAt = 0;
+function startHealthWatch() {
+  const tick = () => {
+    try {
+      const parts = clockInHealthTz();
+      // فحص يومي كامل: أول مرة بعد الساعة ٢ بالليل كل يوم، ولو السيرفر كان واقف وقتها بيلحقها بعد كده
+      const dailyDue = setting('health_last_day', '') !== parts.day && parts.hour >= HEALTH_DAILY_HOUR;
+      const hourlyDue = Date.now() - lastHealthRunAt > 36e5;
+      if (!dailyDue && !hourlyDue) return;
+      lastHealthRunAt = Date.now();
+      const result = runHealthCheck();
+      if (dailyDue) {
+        try { setSetting('health_last_day', parts.day); } catch (e) {}
+        console.log('[health] daily check ' + (result.ok ? 'ok' : 'found ' + result.problems.map((p) => p.code).join(',')));
+      }
+      announceHealth(result);
+    } catch (e) {
+      console.error('[health] check crashed: ' + e.message);
+    }
+  };
+  setTimeout(tick, 90e3).unref();
+  setInterval(tick, 10 * 60e3).unref();
+}
+
 const startedAt = Date.now();
 
 function healthPayload() {
@@ -2551,6 +2713,7 @@ const pwState = syncAdminPassword();
 sweepSessions();
 setInterval(sweepSessions, 36e5).unref();
 startAutoBackups();
+startHealthWatch();
 
 let shuttingDown = false;
 function shutdown(signal) {
