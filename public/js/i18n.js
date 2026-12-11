@@ -7,8 +7,9 @@
   'use strict';
 
   var KEY = 'sg_lang';
-  var lang = 'en';
-  try { lang = localStorage.getItem(KEY) === 'ar' ? 'ar' : 'en'; } catch (e) {}
+  // العربي هو الافتراضي — الزائر بيغيّره لإنجليزي لو حب، واختياره بيفضل محفوظ
+  var lang = 'ar';
+  try { lang = localStorage.getItem(KEY) === 'en' ? 'en' : 'ar'; } catch (e) {}
 
   var AR = {
     /* ---------- شاشات ورسائل أضيفت مع نسخة الإنتاج ---------- */

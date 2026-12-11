@@ -1322,6 +1322,16 @@
   }
 
   // شريط صغير جوه الصفحة بدل الزحمة في الشريط العلوي
+  // «إعادة» زر تجريبي مالوش لازمة لزائر — بيبان لصاحب المنصة بس
+  function hideDemoReset() {
+    var btns = document.querySelectorAll('button[onclick="resetDemoData()"]');
+    for (var i = 0; i < btns.length; i++) {
+      if (state.sessionRole === 'admin') { btns[i].style.display = ''; continue; }
+      btns[i].style.display = 'none';
+      btns[i].setAttribute('aria-hidden', 'true');
+    }
+  }
+
   function pushStrip(root) {
     if (!state.sessionRole || !root) return;
     if (document.getElementById('sgPushStrip')) return;
@@ -1435,6 +1445,7 @@
       }
       if (mode === 'fighter') pointsCard();
       pushStrip(root);
+      hideDemoReset();
       if (mode === 'leader' || mode === 'admin') lostCodeBeside();
       applicationNotice();
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();

@@ -131,6 +131,20 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     await page.close();
   });
 
+  // ---------- العربي هو الافتراضي ----------
+  await s.check('a first-time visitor lands on the Arabic site', async () => {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+    await page.goto(base + '/', { waitUntil: 'networkidle2' });
+    await new Promise((r) => setTimeout(r, 1200));
+    const out = await page.evaluate(() => ({ dir: document.documentElement.dir, lang: document.documentElement.lang,
+      text: document.body.innerText.slice(0, 200) }));
+    eq(out.lang, 'ar', 'page language');
+    eq(out.dir, 'rtl', 'direction');
+    ok(/أنقذ الأكل الطازج/.test(out.text), 'the Arabic headline is on screen');
+    await page.close();
+  });
+
   // ---------- a visitor must not land on a kitchen dashboard ----------
   await s.check('a logged-out visitor sees the sign-in gate, not a kitchen workspace', async () => {
     const page = await open('anon', 'ar');

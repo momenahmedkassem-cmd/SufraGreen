@@ -2076,7 +2076,7 @@ function adminAnalyticsHtml() {
  <div class="panel">${attention.length ? '<ul>' + attention.join('') + '</ul>' : '<p class="muted" data-ar="مفيش حاجة محتاجة انتباه دلوقتي.">Nothing needs attention right now.</p>'}</div>
 </main>
 <footer class="wrap" data-ar="إنت داخل كأدمن في سفرة خضراء. الصفحة دي مش عامة ومش متوصّلة من صفحة الأثر العامة.">Signed in as an admin of SufraGreen. This page is not public and is not linked from the public impact page.</footer>
-<script>(function(){var lang='en';try{lang=localStorage.getItem('sg_lang')==='ar'?'ar':'en';}catch(e){}
+<script>(function(){var lang='ar';try{lang=localStorage.getItem('sg_lang')==='en'?'en':'ar';}catch(e){}
 var q=location.search;if(q.indexOf('lang=ar')>-1)lang='ar';else if(q.indexOf('lang=en')>-1)lang='en';
 if(lang!=='ar')return;var h=document.documentElement;h.lang='ar';h.dir='rtl';
 var els=document.querySelectorAll('[data-ar]');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute('data-ar');}
@@ -2219,7 +2219,7 @@ function publicImpactHtml() {
   <div class="panel">${rows || '<div class="row"><span data-ar="لسه مفيش حاجة اكتملت.">Nothing completed yet.</span></div>'}</div>
 </main>
 <footer class="wrap" data-ar="الأرقام دي محسوبة لحظيًا من التسليمات اللي اكتملت في سفرة خضراء. الوجبة بتتحسب ٢٫٥ كجم فائض طازج، وCO₂e ٢٫٤ كجم انبعاثات اتجنّبت لكل كجم اتحوّل.">Figures are computed live from completed handovers recorded in SufraGreen. A meal is counted as 2.5 kg of fresh surplus, and CO₂e as 2.4 kg avoided per kg diverted.</footer>
-<script>(function(){var lang='en';try{lang=localStorage.getItem('sg_lang')==='ar'?'ar':'en';}catch(e){}
+<script>(function(){var lang='ar';try{lang=localStorage.getItem('sg_lang')==='en'?'en':'ar';}catch(e){}
 var q=location.search;if(q.indexOf('lang=ar')>-1)lang='ar';else if(q.indexOf('lang=en')>-1)lang='en';
 if(lang!=='ar')return;var h=document.documentElement;h.lang='ar';h.dir='rtl';
 var els=document.querySelectorAll('[data-ar]');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute('data-ar');}

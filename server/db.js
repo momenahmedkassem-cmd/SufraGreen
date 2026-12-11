@@ -456,12 +456,41 @@ function vapidKeys() {
   return { publicKey: pub, privateKey: priv };
 }
 
+// نصوص الإشعارات كانت إنجليزي — دي ترجمتها للعربي قبل ما تتبعت للموبايل
+const NOTIFY_AR = [
+  [/^New pickup request from (.+)$/, 'طلب استلام جديد من $1'],
+  [/^Pickup accepted by (.+)$/, '$1 قبل الاستلام'],
+  [/^Pickup declined by (.+)$/, '$1 رفض الاستلام'],
+  [/^Pickup completed · ([\d.]+) kg rescued$/, 'تم الاستلام · $1 كجم اتوفّرت'],
+  [/^Handover confirmed$/, 'تم تأكيد التسليم'],
+  [/^Offer expired · (.+)$/, 'العرض انتهت مدته · $1'],
+  [/^Standing pickup from (.+)$/, 'استلام ثابت من $1'],
+  [/^New kitchen registered · (.+)$/, 'مطبخ جديد سجّل · $1'],
+  [/^New partner application · (.+)$/, 'طلب انضمام جديد · $1'],
+  [/^Message from (.+)$/, 'رسالة من $1'],
+  [/^Your partner access was suspended$/, 'حسابك كشريك اتوقف'],
+  [/^Your partner access was restored$/, 'حسابك كشريك رجع شغال'],
+  [/^Admin password changed$/, 'كلمة سر الأدمن اتغيرت'],
+  [/^Password reset$/, 'كلمة السر اتصفّرت'],
+  // أجزاء جوه نص الإشعار: الوزن والنوع ومعاد الاستلام
+  [/· window (.+)$/, '· معاد الاستلام $1'],
+  [/(\d+(?:\.\d+)?) kg · Fresh surplus · use by (.+)$/, '$1 كجم · فائض طازج · يُستهلك قبل $2'],
+  [/(\d+(?:\.\d+)?) kg · Organic scraps · use by (.+)$/, '$1 كجم · بواقي · يُستهلك قبل $2'],
+  [/^(.+) was collected by (.+)\.$/, '$1 اتجمعت بواسطة $2.'],
+  [/^(.+) from (.+) is now counted in your impact\.$/, '$1 من $2 اتحسبت في أثرك.']
+];
+function arNotify(text) {
+  const t = String(text || '');
+  for (const [re, ar] of NOTIFY_AR) if (re.test(t)) return t.replace(re, ar);
+  return t;
+}
+
 // بيسجّل الإشعار في صندوق الجهة، وبيبعت Web Push لكل أجهزتها المشتركة
 function pushNotify(kind, refId, title, body, link) {
   if (!kind || refId == null) return;
   try {
     db.prepare('INSERT INTO push_outbox (owner_kind, owner_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(kind, String(refId), title, body || null, link || null, new Date().toISOString());
+      .run(kind, String(refId), arNotify(title), body ? arNotify(body) : null, link || null, new Date().toISOString());
   } catch (e) { return; }
   let subs = [];
   try { subs = db.prepare('SELECT * FROM push_subscriptions WHERE owner_kind = ? AND owner_id = ?').all(kind, String(refId)); } catch (e) { return; }
