@@ -1650,7 +1650,7 @@ function runSheetHtml(leader, rows) {
 <div class="sheet">
   <div class="top">
     <h1><span data-ar="ورقة مشوار الاستلام —">Pickup run sheet —</span> ${escapeHtml(leader.org || leader.name)}</h1>
-    <p dir="auto">${escapeHtml(leader.name)} · <span data-ar="شريك">partner</span> #${leader.code} · ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${rows.length} <span data-ar="محطة">stop${rows.length === 1 ? '' : 's'}</span> · ${Math.round(totalKg)} kg</p>
+    <p dir="auto">${escapeHtml(leader.name)} · <span data-ar="شريك">partner</span> #${leader.code} · <span data-ar="${new Date().toLocaleDateString('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' })}">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</span> · ${rows.length} <span data-ar="محطة">stop${rows.length === 1 ? '' : 's'}</span> · ${Math.round(totalKg)} kg</p>
   </div>
   <div class="body">${card || '<div class="empty" data-ar="مفيش استلامات مقبولة مستنية. اقبل طلب من التطبيق وهتلاقيه هنا.">No accepted pickups waiting. Accept a request in the app and it appears here.</div>'}</div>
   <div class="foot" data-ar="علّم على كل محطة لما الأكل يبقى في العربية، وبعدين أكّد التسليم في التطبيق بصورة. المطبخ بيشوف نفس التأكيد.">Tick each stop when the food is in the van, then confirm the handover in the app with a photo. The kitchen sees the same confirmation.</div>

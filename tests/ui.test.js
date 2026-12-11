@@ -265,6 +265,9 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     const body = await page.evaluate(() => document.body.innerText);
     eq(dir, 'rtl', 'direction');
     ok(/ورقة مشوار الاستلام/.test(body), 'Arabic heading is on screen');
+    const latin = body.replace(/#\d+/g, '')
+      .split(/\s+/).filter((w) => /[A-Za-z]/.test(w) && !isData(w.replace(/[.,·—]/g, ''), dataStrings));
+    ok(latin.length === 0, 'untranslated words on the run sheet: ' + JSON.stringify(latin.slice(0, 8)));
     for (const w of [320, 390]) {
       await page.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
       await new Promise((r) => setTimeout(r, 300));
