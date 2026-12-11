@@ -124,6 +124,20 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     await page.close();
   });
 
+  // ---------- a visitor must not land on a kitchen dashboard ----------
+  await s.check('a logged-out visitor sees the sign-in gate, not a kitchen workspace', async () => {
+    const page = await open('anon', 'ar');
+    const state = await page.evaluate(() => ({
+      gate: !!document.getElementById('sgGate'),
+      text: document.body.innerText,
+      gated: !!document.querySelector('#mainWorkspace.sg-gate-only')
+    }));
+    ok(state.gate, 'the gate is on screen for a visitor');
+    ok(state.gated, 'the rest of the kitchen workspace is hidden behind the gate');
+    ok(!/استلام ثابت يومي|اكتب كود الجمعية|شحناتك/.test(state.text), 'kitchen workspace blocks are visible to a visitor');
+    await page.close();
+  });
+
   // ---------- width and language sweeps ----------
   for (const role of ['anon', 'fighter', 'leader', 'admin']) {
     for (const lang of ['ar', 'en']) {

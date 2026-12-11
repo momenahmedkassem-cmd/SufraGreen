@@ -427,13 +427,32 @@
     wrap.innerHTML = '<div><h3 class="text-sm font-extrabold text-stone-900">Sign in to send food</h3>' +
       '<p class="text-[11px] text-stone-500">Enter your kitchen\'s 5-digit code. First time here? Create your kitchen below and you get one.</p></div>' +
       '<form id="sgGateForm" class="flex flex-wrap gap-2">' +
-        '<input name="code" inputmode="numeric" maxlength="5" required class="flex-1 min-w-[140px] px-3 py-2.5 rounded-xl border-2 border-stone-200 bg-[#fdfbf7] text-sm font-mono tracking-widest" placeholder="5-digit code" />' +
+        '<input name="code" inputmode="numeric" maxlength="5" required class="flex-1 min-w-[140px] px-3 py-2.5 rounded-xl border-2 border-stone-200 bg-[#fdfbf7] text-sm font-mono tracking-widest" placeholder="' + ((typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? 'كود من ٥ أرقام' : '5-digit code') + '" />' +
         '<button type="submit" class="px-4 py-2.5 rounded-xl bg-[#064e3b] hover:bg-[#047857] text-white text-xs font-extrabold cursor-pointer">Sign in</button>' +
       '</form>';
-    var donateForm = root.querySelector('form[onsubmit*="sendDonation"]');
-    var anchorEl = donateForm ? (donateForm.closest('div.bg-white') || donateForm) : null;
-    if (anchorEl && anchorEl.parentElement) anchorEl.parentElement.insertBefore(wrap, anchorEl);
-    else root.insertBefore(wrap, root.firstChild);
+    // الزائر الغريب ميشوفش واجهة مطبخ أصلًا: البوابة لوحدها، وباقي الصفحة مخفي.
+    var gateOnly = !state.sessionRole;
+    if (gateOnly) {
+      wrap.innerHTML += '<div class="text-[11px] text-stone-500">مطخب جديد؟ ' +
+        '<button type="button" id="sgGateRegister" class="font-extrabold text-[#064e3b] underline cursor-pointer">سجّل مطبخك من هنا</button></div>';
+      root.classList.add('sg-gate-only');
+      root.insertBefore(wrap, root.firstChild);
+    } else {
+      var donateForm = root.querySelector('form[onsubmit*="sendDonation"]');
+      var anchorEl = donateForm ? (donateForm.closest('div.bg-white') || donateForm) : null;
+      if (anchorEl && anchorEl.parentElement) anchorEl.parentElement.insertBefore(wrap, anchorEl);
+      else root.insertBefore(wrap, root.firstChild);
+    }
+    var regBtn = document.getElementById('sgGateRegister');
+    if (regBtn) {
+      regBtn.onclick = function () {
+        state.sgNeedsGate = false;
+        state.fighterSubView = 'register';
+        var r2 = document.getElementById('mainWorkspace');
+        if (r2) r2.classList.remove('sg-gate-only');
+        renderApp();
+      };
+    }
     var form = document.getElementById('sgGateForm');
     form.onsubmit = function (e) {
       e.preventDefault();
@@ -1277,6 +1296,8 @@
         if (state.fighterSubView === 'donate') { addShelfLifeBox(); addSafetyBox(); addStandingCard(); }
       }
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();
+      var r3 = document.getElementById('mainWorkspace');
+      if (r3 && !document.getElementById('sgGate')) r3.classList.remove('sg-gate-only');
       emptyState();
       if (mode === 'admin' && state.isMasterLoggedIn) fixAdminCode();
       if (mode === 'admin' && state.isMasterLoggedIn) { addAdminTeam(); addPartnerPanel(); addSecurityPanel(); addBackupPanel(); addActivityPanel(); addStalePanel(); addPartnerResponsePanel(); }

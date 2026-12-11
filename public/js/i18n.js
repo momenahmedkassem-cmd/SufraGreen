@@ -594,6 +594,7 @@
     var s = document.createElement('style');
     s.id = 'sgBaseFix';
     s.textContent = [
+      '#mainWorkspace.sg-gate-only>*:not(#sgGate){display:none!important}',
       '@media (max-width:359px){header .font-heading{font-size:16px}header .w-9{width:2rem;height:2rem}header a[href="/impact"]{display:none}}',
       '@media (max-width:1023px){.grid.lg\\:grid-cols-12{grid-template-columns:minmax(0,1fr)}}',
       '@media (max-width:767px){.grid.md\\:grid-cols-2,.grid.md\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
@@ -681,6 +682,12 @@
   function stripStatEmoji() {
     var box = document.getElementById('compactFooterStats');
     if (!box) return;
+    // بريد صاحب المنصة مكانه مش في صفحة عامة
+    var kids = box.querySelectorAll('span');
+    for (var k = 0; k < kids.length; k++) {
+      var t0 = kids[k].textContent || '';
+      if (/@/.test(t0) && /admin|أدمن/i.test(t0)) kids[k].style.display = 'none';
+    }
     var w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, null), n;
     while ((n = w.nextNode())) {
       var t = n.nodeValue || '';

@@ -367,6 +367,14 @@
   /* ---------- 3) لو رجع لوضع المتبرع بعد ما كان جمعية/أدمن ---------- */
   // اختيار "I'm a Fighter" مش بيسجّل دخول لوحده — المطبخ لازم يدخل بكوده
   // (الدخول التلقائي كان بيخلي أي زائر يبقى مطبخ من غير ما يعرف).
+  // الزائر اللي مش داخل بيتقابل بالبوابة من أول ما الصفحة تفتح، مش بواجهة مطبخ فاضية
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!sessionRole && (state.mode === 'fighter' || state.mode === 'home')) {
+      state.sgNeedsGate = true;
+      if (typeof window.renderApp === 'function') window.renderApp();
+    }
+  });
+
   var originalSelectMode = window.selectMode;
   window.selectMode = function (mode) {
     if (typeof originalSelectMode === 'function') originalSelectMode(mode);
