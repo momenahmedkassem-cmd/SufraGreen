@@ -1295,6 +1295,7 @@
       if (mode === 'fighter' || mode === 'home') {
         if (state.fighterSubView === 'donate') { addShelfLifeBox(); addSafetyBox(); addStandingCard(); }
       }
+      if (mode === 'fighter') pointsCard();
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();
       var r3 = document.getElementById('mainWorkspace');
       if (r3 && !document.getElementById('sgGate')) r3.classList.remove('sg-gate-only');
@@ -1306,6 +1307,98 @@
     }
     return out;
   };
+
+  /* ---------- 8.9) نقاط المكافآت للمطبخ ---------- */
+  // النقاط بتتحسب عند تأكيد الشريك للاستلام. الأمثلة التجريبية بتظهر معلّمة
+  // إنها أمثلة ومش بتتصرف، لحد ما صاحب المنصة يظبط شريك حقيقي.
+  var pointsCache = null;
+  function pointsCard() {
+    var root = document.getElementById('mainWorkspace');
+    if (!root) return;
+    if (state.sessionRole !== 'fighter') {
+      var old0 = document.getElementById('sgPoints');
+      if (old0) old0.remove();
+      return;
+    }
+    if (document.getElementById('sgPoints')) return;
+    var ar = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    var box = document.createElement('div');
+    box.id = 'sgPoints';
+    box.className = 'bg-white p-5 rounded-2xl border border-stone-200 space-y-3';
+    box.innerHTML = '<h3 class="text-sm font-extrabold text-stone-900">' + (ar ? 'نقاطك' : 'Your points') + '</h3>' +
+      '<p class="text-[11px] text-stone-500">' + (ar ? 'بتتحسب لما الشريك يأكّد الاستلام.' : 'Counted when the partner confirms the pickup.') + '</p>' +
+      '<div class="text-2xl font-black text-[#064e3b]" id="sgPointsBalance">—</div>' +
+      '<div id="sgPointsBody" class="space-y-2"></div>';
+    root.appendChild(box);
+    loadPoints(box, ar);
+  }
+
+  function loadPoints(box, ar) {
+    Promise.all([
+      fetch('/api/points', { credentials: 'same-origin' }).then(function (r) { return r.json(); }),
+      fetch('/api/rewards', { credentials: 'same-origin' }).then(function (r) { return r.json(); })
+    ]).then(function (out) {
+      var p = out[0] || {}, rw = out[1] || {};
+      var bal = document.getElementById('sgPointsBalance');
+      if (bal) bal.textContent = Number(p.balance || 0).toLocaleString() + (ar ? ' نقطة' : ' pts');
+      var body = document.getElementById('sgPointsBody');
+      if (!body) return;
+      var rates = p.rates || {};
+      var html = '<div class="text-[11px] text-stone-500">' + (ar
+        ? 'المعدل: ' + rates.fresh + ' نقطة لكل كجم طازج · ' + rates.scraps + ' لكل كجم بواقي'
+        : 'Rate: ' + rates.fresh + ' per kg fresh · ' + rates.scraps + ' per kg scraps') + '</div>';
+      var hist = (p.history || []).slice(0, 5);
+      if (hist.length) {
+        html += '<div class="text-[11px] font-bold text-stone-700 pt-1">' + (ar ? 'آخر الحركة' : 'Recent') + '</div>';
+        html += hist.map(function (h) {
+          var plus = h.delta > 0;
+          var label = h.reason === 'earn' ? (ar ? 'استلام اتأكد' : 'pickup confirmed')
+            : (h.reason.indexOf('void:') === 0 ? (ar ? 'قسيمة اتلغت' : 'voucher voided') : (ar ? 'صرف مكافأة' : 'reward redeemed'));
+          return '<div class="flex items-center justify-between text-[11px]"><span class="text-stone-600">' + label + '</span>' +
+            '<span class="font-extrabold ' + (plus ? 'text-emerald-700' : 'text-stone-500') + '">' + (plus ? '+' : '') + h.delta + '</span></div>';
+        }).join('');
+      }
+      var rewards = rw.rewards || [];
+      if (rewards.length) {
+        html += '<div class="text-[11px] font-bold text-stone-700 pt-2">' + (ar ? 'مكافآت' : 'Rewards') + '</div>';
+        html += rewards.map(function (w) {
+          var affordable = Number(p.balance || 0) >= w.cost;
+          var demo = w.isDemo;
+          return '<div class="flex items-center justify-between gap-2 border border-stone-200 rounded-xl px-3 py-2">' +
+            '<div><div class="text-[11px] font-extrabold text-stone-800">' + w.brand + '</div>' +
+            '<div class="text-[10px] text-stone-500">' + w.item + ' · ' + w.cost + (ar ? ' نقطة' : ' pts') + '</div>' +
+            (demo ? '<div class="text-[10px] font-bold text-amber-700">' + (ar ? 'مثال — مش شريك حقيقي' : 'Example — not a real partner') + '</div>' : '') + '</div>' +
+            (demo
+              ? '<span class="text-[10px] text-stone-400">' + (ar ? 'مقفول' : 'locked') + '</span>'
+              : '<button type="button" class="sg-redeem px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ' +
+                (affordable ? 'bg-[#064e3b] text-white' : 'bg-stone-100 text-stone-400') + '" data-id="' + w.id + '"' +
+                (affordable ? '' : ' disabled') + '>' + (ar ? 'اصرف' : 'Redeem') + '</button>') +
+            '</div>';
+        }).join('');
+      }
+      var vs = rw.vouchers || [];
+      if (vs.length) {
+        html += '<div class="text-[11px] font-bold text-stone-700 pt-2">' + (ar ? 'قسايمك' : 'Your vouchers') + '</div>';
+        html += vs.map(function (v) {
+          return '<div class="flex items-center justify-between text-[11px]"><span class="font-mono font-extrabold">' + v.code + '</span>' +
+            '<span class="text-stone-500">' + (v.status === 'void' ? (ar ? 'ملغي' : 'void') : (ar ? 'ينتهي ' : 'expires ') + String(v.expiresAt).slice(0, 10)) + '</span></div>';
+        }).join('');
+      }
+      body.innerHTML = html;
+      body.querySelectorAll('.sg-redeem').forEach(function (btn) {
+        btn.onclick = function () {
+          btn.disabled = true;
+          fetch('/api/rewards/redeem', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+            body: JSON.stringify({ reward_id: Number(btn.getAttribute('data-id')) }) })
+            .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+            .then(function (r) {
+              if (r.status === 201) { toast((ar ? 'قسيمتك: ' : 'Your voucher: ') + r.body.voucher.code); var b2 = document.getElementById('sgPoints'); if (b2) b2.remove(); pointsCard(); }
+              else { toast((r.body && r.body.error) || 'مش عارف أصرف'); btn.disabled = false; }
+            });
+        };
+      });
+    }).catch(function () { /* الشبكة وقعت — نسيبه يجرّب تاني */ });
+  }
 
   /* ---------- 9) الأفعال ---------- */
   // نسخ كود الجمعية عشان الأدمن يبعته لها (الكود مش ظاهر للزوار)

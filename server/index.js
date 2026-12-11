@@ -643,6 +643,64 @@ function verifyPassword(pw, stored) {
 // صاحب الحساب: الصلاحيات الكاملة بتتحدد من صف الحساب نفسه في قاعدة البيانات
 // (is_master)، مش من أي حاجة المتصفح بيبعتها. الأدمن العادي بيشوف ويصدّر،
 // لكن مش بيضيف حد ولا يمسح حد ولا يصفّر النظام.
+function pointsRates() {
+  const row = db.prepare('SELECT fresh_rate, scraps_rate FROM points_config WHERE id = 1').get();
+  return { fresh: row ? row.fresh_rate : 20, scraps: row ? row.scraps_rate : 5 };
+}
+
+function pointsBalance(fighterId) {
+  const row = db.prepare('SELECT COALESCE(SUM(delta), 0) AS n FROM points_ledger WHERE fighter_id = ?').get(fighterId);
+  return Math.max(0, Math.round(row ? row.n : 0));
+}
+
+function pointsHistory(fighterId, limit) {
+  return db.prepare(`SELECT id, delta, reason, donation_id, created_at FROM points_ledger
+                     WHERE fighter_id = ? ORDER BY id DESC LIMIT ?`).all(fighterId, limit || 30);
+}
+
+// النقاط بتتحسب لحظة ما الشريك يأكّد الاستلام — مش وقت النشر
+function creditPoints(donation) {
+  const rates = pointsRates();
+  const rate = donation.stream === 'spoiled' ? rates.scraps : rates.fresh;
+  const points = Math.round(Number(donation.weight_kg || 0) * rate);
+  if (!(points > 0)) return 0;
+  const already = db.prepare("SELECT 1 FROM points_ledger WHERE donation_id = ? AND reason = 'earn'").get(donation.id);
+  if (already) return 0;
+  db.prepare(`INSERT INTO points_ledger (fighter_id, donation_id, delta, reason, created_at) VALUES (?, ?, ?, 'earn', ?)`)
+    .run(donation.fighter_id, donation.id, points, new Date().toISOString());
+  return points;
+}
+
+function rewardsOut(opts) {
+  const all = opts && opts.all;
+  const rows = db.prepare(`SELECT * FROM rewards ${all ? '' : 'WHERE active = 1'} ORDER BY is_demo DESC, cost ASC, id ASC`).all();
+  return rows.map((r) => ({ id: r.id, brand: r.brand, item: r.item, cost: r.cost, isDemo: !!r.is_demo, active: !!r.active }));
+}
+
+function voucherOut(v) {
+  const r = db.prepare('SELECT brand, item FROM rewards WHERE id = ?').get(v.reward_id) || {};
+  return { id: v.id, code: v.code, rewardId: v.reward_id, brand: r.brand || '', item: r.item || '', cost: v.cost,
+    issuedAt: v.issued_at, expiresAt: v.expires_at, status: v.status, fighterId: v.fighter_id };
+}
+
+function vouchersOut(opts) {
+  const fighterId = opts && opts.fighterId;
+  const rows = fighterId
+    ? db.prepare('SELECT * FROM vouchers WHERE fighter_id = ? ORDER BY issued_at DESC').all(fighterId)
+    : db.prepare('SELECT * FROM vouchers ORDER BY issued_at DESC LIMIT 200').all();
+  return rows.map(voucherOut);
+}
+
+function voucherCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  for (let i = 0; i < 50; i++) {
+    let out = '';
+    for (let k = 0; k < 8; k++) out += chars[Math.floor(Math.random() * chars.length)];
+    if (!db.prepare('SELECT 1 FROM vouchers WHERE code = ?').get(out)) return out;
+  }
+  throw new Error('تعذّر توليد كود القسيمة');
+}
+
 function ownerOf(session) {
   if (!session || (session.role !== 'admin' && session.role !== 'leader')) return false;
   const row = db.prepare('SELECT is_master FROM leaders WHERE id = ?').get(session.ref_id);
@@ -840,12 +898,118 @@ async function api(req, res, url) {
     }
     tx(() => {
       db.prepare("UPDATE donations SET status = 'Completed', completed_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+      creditPoints(row);
       audit(session.role + ':' + session.ref_id, 'donation.completed', 'donation', id);
       notify('fighter', row.fighter_id, 'shipment.completed', 'Pickup completed · ' + row.weight_kg + ' kg rescued', row.items_desc + ' was collected by ' + row.leader_name + '.', id);
       notify('leader', row.leader_id, 'shipment.completed', 'Handover confirmed', row.items_desc + ' from ' + row.fighter_name + ' is now counted in your impact.', id);
     });
     const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
     return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
+  }
+
+  /* ---------- نقاط المكافآت ---------- */
+  if (method === 'GET' && parts[0] === 'points' && !parts[1]) {
+    need(!!session && (session.role === 'fighter' || session.role === 'admin'), 'Sign in to see your points.', 401);
+    const fighterId = session.role === 'fighter' ? session.ref_id : (url.searchParams.get('fighter') || null);
+    return json(res, 200, { ok: true, rates: pointsRates(), balance: fighterId ? pointsBalance(fighterId) : 0,
+      history: fighterId ? pointsHistory(fighterId) : [] });
+  }
+
+  if (method === 'GET' && parts[0] === 'rewards' && !parts[1]) {
+    need(!!session, 'Sign in to see the rewards.', 401);
+    const fighterId = session.role === 'fighter' ? session.ref_id : null;
+    return json(res, 200, { ok: true, rewards: rewardsOut(), balance: fighterId ? pointsBalance(fighterId) : 0,
+      vouchers: fighterId ? vouchersOut({ fighterId }) : [] });
+  }
+
+  if (method === 'POST' && parts[0] === 'rewards' && parts[1] === 'redeem') {
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code to redeem.', 401);
+    const body = await readBody(req, 64 * 1024);
+    const rewardId = Number(body && body.reward_id);
+    const reward = db.prepare('SELECT * FROM rewards WHERE id = ? AND active = 1').get(rewardId);
+    need(!!reward, 'That reward is not available.', 404);
+    need(!reward.is_demo, 'This is an example reward, not a real partner yet. Redemption opens once the owner sets up a real partner.');
+    const balance = pointsBalance(session.ref_id);
+    need(balance >= reward.cost, 'You need ' + (reward.cost - balance) + ' more points for this reward.');
+    const now = new Date();
+    const expires = new Date(now.getTime() + 30 * 864e5);
+    const voucher = { id: nextId('vouchers', 'V', 1), code: voucherCode(), reward_id: reward.id, fighter_id: session.ref_id,
+      cost: reward.cost, issued_at: now.toISOString(), expires_at: expires.toISOString() };
+    tx(() => {
+      db.prepare(`INSERT INTO points_ledger (fighter_id, donation_id, delta, reason, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(session.ref_id, null, -reward.cost, 'redeem:' + reward.id, now.toISOString());
+      db.prepare(`INSERT INTO vouchers (id, code, reward_id, fighter_id, cost, issued_at, expires_at, status)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, 'issued')`)
+        .run(voucher.id, voucher.code, voucher.reward_id, voucher.fighter_id, voucher.cost, voucher.issued_at, voucher.expires_at);
+      audit('fighter:' + session.ref_id, 'points.redeemed', 'voucher', voucher.id);
+    });
+    return json(res, 201, { ok: true, voucher: voucherOut(voucher), balance: pointsBalance(session.ref_id) });
+  }
+
+  if (parts[0] === 'admin' && parts[1] === 'rewards') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    if (method === 'GET') {
+      return json(res, 200, { ok: true, rates: pointsRates(), rewards: rewardsOut({ all: true }),
+        vouchers: vouchersOut({}) });
+    }
+    if (method === 'POST' && !parts[2]) {
+      const body = await readBody(req, 64 * 1024);
+      const brand = str(body && body.brand, 80);
+      const item = str(body && body.item, 120);
+      const cost = Number(body && body.cost);
+      need(brand.length > 1 && item.length > 1, 'Write the partner name and the reward.');
+      need(Number.isFinite(cost) && cost > 0 && cost <= 1000000, 'The cost must be a positive number of points.');
+      const now = new Date().toISOString();
+      if (body && body.id) {
+        const row = db.prepare('SELECT * FROM rewards WHERE id = ?').get(Number(body.id));
+        need(!!row, 'That reward is gone.', 404);
+        db.prepare('UPDATE rewards SET brand = ?, item = ?, cost = ?, active = ? WHERE id = ?')
+          .run(brand, item, Math.round(cost), body && body.active === false ? 0 : 1, row.id);
+        audit('owner:' + session.ref_id, 'reward.updated', 'reward', String(row.id));
+      } else {
+        const r = db.prepare('INSERT INTO rewards (brand, item, cost, is_demo, active, created_at) VALUES (?, ?, ?, 0, 1, ?)')
+          .run(brand, item, Math.round(cost), now);
+        audit('owner:' + session.ref_id, 'reward.created', 'reward', String(r.lastInsertRowid));
+      }
+      return json(res, 200, { ok: true, rewards: rewardsOut({ all: true }) });
+    }
+    if (method === 'POST' && parts[2] && parts[3] === 'delete') {
+      const row = db.prepare('SELECT * FROM rewards WHERE id = ?').get(Number(parts[2]));
+      need(!!row, 'That reward is gone.', 404);
+      db.prepare('DELETE FROM rewards WHERE id = ?').run(row.id);
+      audit('owner:' + session.ref_id, 'reward.deleted', 'reward', String(row.id));
+      return json(res, 200, { ok: true, rewards: rewardsOut({ all: true }) });
+    }
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'points-config') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const body = await readBody(req, 16 * 1024);
+    const fresh = Number(body && body.fresh_rate);
+    const scraps = Number(body && body.scraps_rate);
+    need(Number.isFinite(fresh) && fresh >= 0 && fresh <= 1000, 'Points per kilo for fresh surplus must be between 0 and 1000.');
+    need(Number.isFinite(scraps) && scraps >= 0 && scraps <= 1000, 'Points per kilo for scraps must be between 0 and 1000.');
+    db.prepare('UPDATE points_config SET fresh_rate = ?, scraps_rate = ?, updated_at = ? WHERE id = 1')
+      .run(Math.round(fresh), Math.round(scraps), new Date().toISOString());
+    audit('owner:' + session.ref_id, 'points.config', 'settings', '1');
+    return json(res, 200, { ok: true, rates: pointsRates() });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'vouchers' && parts[3] === 'void') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const row = db.prepare('SELECT * FROM vouchers WHERE id = ?').get(parts[2]);
+    need(!!row, 'That voucher is gone.', 404);
+    need(row.status !== 'void', 'That voucher is already void.');
+    tx(() => {
+      db.prepare("UPDATE vouchers SET status = 'void' WHERE id = ?").run(row.id);
+      db.prepare(`INSERT INTO points_ledger (fighter_id, donation_id, delta, reason, created_at) VALUES (?, ?, ?, ?, ?)`)
+        .run(row.fighter_id, null, row.cost, 'void:' + row.id, new Date().toISOString());
+      audit('owner:' + session.ref_id, 'voucher.voided', 'voucher', row.id);
+    });
+    return json(res, 200, { ok: true, vouchers: vouchersOut({}) });
   }
 
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'requests' && parts[3] === 'approve') {
@@ -1292,6 +1456,11 @@ function ownerPageHtml(session) {
   const partners = db.prepare('SELECT * FROM leaders WHERE is_master = 0 AND is_admin = 0 ORDER BY status, created_at DESC').all();
   const users = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 ORDER BY created_at ASC').all();
   const pending = db.prepare("SELECT * FROM leader_requests WHERE status = 'pending' ORDER BY created_at DESC").all();
+  const rates = pointsRates();
+  const rewardsAll = db.prepare('SELECT * FROM rewards ORDER BY is_demo DESC, cost ASC, id ASC').all();
+  const vouchersAll = db.prepare(`SELECT v.*, r.brand, r.item, f.name AS fighter_name FROM vouchers v
+    LEFT JOIN rewards r ON r.id = v.reward_id LEFT JOIN fighters f ON f.id = v.fighter_id
+    ORDER BY v.issued_at DESC LIMIT 50`).all();
   const counts = {
     kitchens: kitchens.length,
     partners: partners.filter((p2) => p2.status === 'approved').length,
@@ -1318,6 +1487,19 @@ function ownerPageHtml(session) {
       `<span class="acts"><button class="act ok" data-act="approve" data-id="${r.id}">اعتمد</button>` +
       `<button class="act warn" data-act="reject" data-id="${r.id}">ارفض</button></span></div>`;
   }).join('') || '<p class="muted">مفيش طلبات مستنية.</p>';
+  const rewardRows = rewardsAll.map((r) => `<div class="row"><div><b dir="auto">${escapeHtml(r.brand)}${r.is_demo ? ' <em style="color:#b45309">مثال</em>' : ''}</b>` +
+    `<span dir="auto">${escapeHtml(r.item)} · ${r.cost} نقطة${r.active ? '' : ' · موقوف'}</span></div>` +
+    `<span class="acts"><button class="act" data-act="rw-edit-open" data-id="${r.id}">تعديل</button>` +
+    `<button class="act warn" data-act="rw-delete" data-id="${r.id}">امسح</button></span></div>` +
+    `<div class="edit hidden" id="rw-${r.id}">` +
+      `<input class="rw-brand" value="${escapeHtml(r.brand)}" placeholder="اسم الشريك">` +
+      `<input class="rw-item" value="${escapeHtml(r.item)}" placeholder="المكافأة">` +
+      `<input class="rw-cost" type="number" min="1" value="${r.cost}" placeholder="النقاط">` +
+      `<button class="act ok" data-act="rw-save" data-id="${r.id}">احفظ</button></div>`).join('') || '<p class="muted">مفيش مكافآت لسه.</p>';
+  const voucherRows = vouchersAll.map((v) => `<div class="row"><div><b dir="auto" style="font-family:ui-monospace,monospace">${escapeHtml(v.code)}</b>` +
+    `<span dir="auto">${escapeHtml(v.brand || '')} · ${escapeHtml(v.item || '')} · ${escapeHtml(v.fighter_name || '')} · ينتهي ${escapeHtml(String(v.expires_at).slice(0, 10))}</span></div>` +
+    (v.status === 'void' ? '<em style="color:#991b1b">ملغي</em>' : `<button class="act warn" data-act="vc-void" data-id="${escapeHtml(v.id)}">الغِ</button>`) +
+    `</div>`).join('') || '<p class="muted">مفيش قسايم صادرة.</p>';
   const userRows = users.map((u) => `<div class="row"><div><b dir="auto">${escapeHtml(u.name)}</b><span dir="auto">${escapeHtml(u.email || '')}${u.is_master ? ' · صاحب المنصة' : ''}</span></div><em>${u.is_master ? '—' : 'أدمن'}</em></div>`).join('') || '<p class="muted">مفيش مستخدمين تانيين.</p>';
   const kitchenRows = kitchens.map((k) => {
     const kind = k.kind && kindAr[k.kind] ? k.kind : (k.category === 'bakery' || k.category === 'hotel' ? k.category : 'kitchen');
@@ -1400,6 +1582,30 @@ function ownerPageHtml(session) {
    <button class="submit" type="submit">ضيف مستخدم</button>
   </form>
  </div>
+
+ <h2>نقاط المكافآت</h2>
+ <div class="card">
+  <div class="note">المطبخ بيكسب نقاط لحظة ما الشريك يأكّد الاستلام. النقاط بتتصرف على مكافآت من الشركاء.</div>
+  <form id="pointsRates">
+   <input name="fresh" type="number" min="0" max="1000" value="${rates.fresh}" placeholder="نقاط لكل كجم — فايض طازج">
+   <input name="scraps" type="number" min="0" max="1000" value="${rates.scraps}" placeholder="نقاط لكل كجم — بواقي">
+   <button class="submit" type="submit">احفظ المعدل</button>
+  </form>
+ </div>
+
+ <h2>المكافآت</h2>
+ <div class="card">${rewardRows}
+  <form id="addReward">
+   <input name="brand" placeholder="اسم الشريك" required>
+   <input name="item" placeholder="المكافأة" required>
+   <input name="cost" type="number" min="1" placeholder="النقاط" required>
+   <button class="submit" type="submit">ضيف مكافأة</button>
+  </form>
+  <div class="note">اللي مكتوب جنبه «مثال» أمثلة تجريبية مش شركاء حقيقيين، ومش بتتصرف لحد ما تحوّلها لشريك حقيقي.</div>
+ </div>
+
+ <h2>القسايم الصادرة</h2>
+ <div class="card">${voucherRows}</div>
 
  <h2>باسوردي</h2>
  <div class="card">
@@ -1500,6 +1706,54 @@ function ownerPageHtml(session) {
         if (r.status === 200) { f.reset(); toast('اتصفّر'); setTimeout(function () { location.reload(); }, 700); }
         else toast((r.body && r.body.error) || 'مش عارف أصفّره.');
       }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
+  });
+})();
+</script>
+<script>
+(function () {
+  var toastEl = document.getElementById('toast');
+  function toast(msg) { toastEl.textContent = msg; toastEl.className = 'toast show'; setTimeout(function () { toastEl.className = 'toast'; }, 3200); }
+  function post(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+  }
+  var rates = document.getElementById('pointsRates');
+  if (rates) rates.onsubmit = function (e) {
+    e.preventDefault();
+    post('/api/admin/points-config', { fresh_rate: Number(rates.fresh.value), scraps_rate: Number(rates.scraps.value) })
+      .then(function (r) { toast(r.status === 200 ? 'اتحفظ' : ((r.body && r.body.error) || 'مش عارف أحفظ')); });
+  };
+  var addR = document.getElementById('addReward');
+  if (addR) addR.onsubmit = function (e) {
+    e.preventDefault();
+    post('/api/admin/rewards', { brand: addR.brand.value.trim(), item: addR.item.value.trim(), cost: Number(addR.cost.value) })
+      .then(function (r) {
+        if (r.status === 200) { toast('اتضافت'); setTimeout(function () { location.reload(); }, 500); }
+        else toast((r.body && r.body.error) || 'مش عارف أضيف');
+      });
+  };
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var act = btn.getAttribute('data-act');
+    var id = btn.getAttribute('data-id');
+    if (act === 'rw-edit-open') { var b = document.getElementById('rw-' + id); if (b) b.classList.toggle('hidden'); return; }
+    if (act === 'rw-save') {
+      var box = document.getElementById('rw-' + id);
+      post('/api/admin/rewards', { id: Number(id), brand: box.querySelector('.rw-brand').value.trim(),
+        item: box.querySelector('.rw-item').value.trim(), cost: Number(box.querySelector('.rw-cost').value) })
+        .then(function (r) { toast(r.status === 200 ? 'اتحفظ' : ((r.body && r.body.error) || 'مش عارف أحفظ')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'rw-delete') {
+      post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
+        .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'vc-void') {
+      post('/api/admin/vouchers/' + encodeURIComponent(id) + '/void', {})
+        .then(function (r) { toast(r.status === 200 ? 'اتلغت ورجعت النقاط' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+    }
   });
 })();
 </script>

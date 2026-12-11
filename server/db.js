@@ -152,6 +152,43 @@ CREATE TABLE IF NOT EXISTS shipment_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_messages_donation ON shipment_messages(donation_id, id);
+
+-- نقاط المكافآت: المطبخ بيكسب نقاط لما الشريك يأكّد الاستلام، ويصرفها على مكافآت
+CREATE TABLE IF NOT EXISTS points_config (
+  id          INTEGER PRIMARY KEY CHECK (id = 1),
+  fresh_rate  INTEGER NOT NULL DEFAULT 20,
+  scraps_rate INTEGER NOT NULL DEFAULT 5,
+  updated_at  TEXT
+);
+CREATE TABLE IF NOT EXISTS points_ledger (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  fighter_id  TEXT NOT NULL,
+  donation_id TEXT,
+  delta       INTEGER NOT NULL,
+  reason      TEXT NOT NULL,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_points_fighter ON points_ledger(fighter_id, id);
+CREATE TABLE IF NOT EXISTS rewards (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  brand      TEXT NOT NULL,
+  item       TEXT NOT NULL,
+  cost       INTEGER NOT NULL CHECK (cost > 0),
+  is_demo    INTEGER NOT NULL DEFAULT 1,
+  active     INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS vouchers (
+  id         TEXT PRIMARY KEY,
+  code       TEXT NOT NULL UNIQUE,
+  reward_id  INTEGER NOT NULL,
+  fighter_id TEXT NOT NULL,
+  cost       INTEGER NOT NULL,
+  issued_at  TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued','void'))
+);
+CREATE INDEX IF NOT EXISTS idx_vouchers_fighter ON vouchers(fighter_id, id);
 `);
 
 // ترقية قاعدة بيانات قديمة: الشحنات بقت ليها دورة حياة (قبول/رفض) وإقرار سلامة غذائية
@@ -319,6 +356,26 @@ function notify(audience, refId, kind, title, body, donationId) {
               VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(audience, refId || null, kind, title, body || null, donationId || null, new Date().toISOString());
 }
+
+// إعدادات النقاط: صف واحد بس. والأمثلة الخمسة اللي بيشوفها صاحب المنصة ويعدّلها.
+(function seedPoints() {
+  db.prepare('INSERT OR IGNORE INTO points_config (id, fresh_rate, scraps_rate, updated_at) VALUES (1, 20, 5, ?)')
+    .run(new Date().toISOString());
+  const n = db.prepare('SELECT COUNT(*) c FROM rewards').get().c;
+  if (n) return;
+  const now = new Date().toISOString();
+  const demo = [
+    ['Carrefour (مثال)', 'قسيمة 50 جنيه على مشترياتك', 500],
+    ['Carrefour (مثال)', 'كيس مشتريات أساسي', 900],
+    ['KidZania (مثال)', 'تذكرة دخول لطفل', 1200],
+    ['KidZania (مثال)', 'تذكرة عائلية (4 أفراد)', 4000],
+    ['Talabat (مثال)', 'خصم على أول أوردر', 400],
+    ['Metro Market (مثال)', 'قسيمة 100 جنيه', 1000],
+    ['City Stars Cinema (مثال)', 'تذكرتان سينما', 1500]
+  ];
+  const ins = db.prepare('INSERT INTO rewards (brand, item, cost, is_demo, active, created_at) VALUES (?, ?, ?, 1, 1, ?)');
+  for (const [brand, item, cost] of demo) ins.run(brand, item, cost, now);
+})();
 
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });

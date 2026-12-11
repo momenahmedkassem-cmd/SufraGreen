@@ -233,6 +233,88 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(anonImg.status, 403, 'anonymous proof access');
   });
 
+  await s.check('a confirmed handover earns the kitchen points', async () => {
+    const r = await fighter.get('/api/points');
+    eq(r.status, 200, 'status');
+    eq(r.json.rates.fresh, 20, 'default points per kilo for fresh surplus');
+    eq(r.json.rates.scraps, 5, 'default points per kilo for scraps');
+    eq(r.json.balance, 240, '12 kg of fresh surplus at 20 a kilo');
+    ok(r.json.history.length >= 1, 'history has the earning');
+    eq(r.json.history[0].delta, 240, 'history delta');
+    eq(r.json.history[0].reason, 'earn', 'history reason');
+    const anonPoints = await anon.get('/api/points');
+    eq(anonPoints.status, 401, 'a visitor cannot read a balance');
+  });
+
+  await s.check('the owner sets the rates and the next handover pays them', async () => {
+    const signin = await admin.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(signin.status, 200, 'the owner signs in for the points checks');
+    const set = await admin.post('/api/admin/points-config', { fresh_rate: 10, scraps_rate: 3 });
+    eq(set.status, 200, 'status');
+    eq(set.json.rates.fresh, 10, 'fresh rate saved');
+    eq(set.json.rates.scraps, 3, 'scraps rate saved');
+    const made = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Two kilos of rice', weightKg: 2, stream: 'fresh', useBy: futureIso(6), safetyOk: true
+    });
+    eq(made.status, 201, 'second donation created');
+    const done = await fighter.post('/api/donations/' + made.json.donation.id + '/complete', {});
+    eq(done.status, 200, 'second handover confirmed');
+    const after = await fighter.get('/api/points');
+    eq(after.json.balance, 260, '240 plus 2 kg at the new rate');
+    const bad = await admin.post('/api/admin/points-config', { fresh_rate: -5, scraps_rate: 3 });
+    eq(bad.status, 400, 'a negative rate is refused');
+  });
+
+  await s.check('the example rewards are marked as examples and cannot be redeemed', async () => {
+    const r = await fighter.get('/api/rewards');
+    eq(r.status, 200, 'status');
+    ok(r.json.rewards.length >= 5, 'the catalogue is there');
+    ok(r.json.rewards.every((x) => x.isDemo), 'every seeded reward is marked as an example');
+    const brands = Array.from(new Set(r.json.rewards.map((x) => x.brand)));
+    eq(brands.length, 5, 'exactly five example partners');
+    const redeem = await fighter.post('/api/rewards/redeem', { reward_id: r.json.rewards[0].id });
+    eq(redeem.status, 400, 'an example cannot be redeemed');
+    includes(redeem.json.error || '', 'example', 'the refusal says it is an example');
+  });
+
+  await s.check('a real reward can be added by the owner and redeemed for a voucher', async () => {
+    const made = await admin.post('/api/admin/rewards', { brand: 'Test Cafe', item: 'Free coffee', cost: 100 });
+    eq(made.status, 200, 'status');
+    const reward = made.json.rewards.find((x) => x.brand === 'Test Cafe');
+    ok(reward && !reward.isDemo, 'the new reward is not marked as an example');
+    const redeem = await fighter.post('/api/rewards/redeem', { reward_id: reward.id });
+    eq(redeem.status, 201, 'redeemed');
+    ok(/^[A-Z0-9]{8}$/.test(redeem.json.voucher.code), 'voucher code shape: ' + redeem.json.voucher.code);
+    eq(redeem.json.balance, 160, 'balance after spending 100');
+    ok(new Date(redeem.json.voucher.expiresAt) > new Date(), 'the voucher has a future expiry');
+    state.voucher = redeem.json.voucher;
+    const tooExpensive = await fighter.post('/api/rewards/redeem', { reward_id: reward.id });
+    eq(tooExpensive.status, 201, 'a second coffee is affordable');
+    state.voucher2 = tooExpensive.json.voucher;
+  });
+
+  await s.check('the owner voids a voucher and the points come back', async () => {
+    const list = await admin.get('/api/admin/rewards');
+    eq(list.status, 200, 'owner can read the catalogue');
+    ok(list.json.vouchers.some((v) => v.id === state.voucher.id), 'the issued voucher is in the owner list');
+    const back = await fighter.get('/api/points');
+    eq(back.json.balance, 60, 'two coffees spent 200');
+    const voided = await admin.post('/api/admin/vouchers/' + state.voucher2.id + '/void', {});
+    eq(voided.status, 200, 'status');
+    eq(voided.json.vouchers.find((v) => v.id === state.voucher2.id).status, 'void', 'voucher is void');
+    const refunded = await fighter.get('/api/points');
+    eq(refunded.json.balance, 160, 'the points came back');
+    const twice = await admin.post('/api/admin/vouchers/' + state.voucher2.id + '/void', {});
+    eq(twice.status, 400, 'voiding twice is refused');
+  });
+
+  await s.check('a partner cannot touch the rewards catalogue', async () => {
+    const r = await leader.post('/api/admin/rewards', { brand: 'X', item: 'Y', cost: 10 });
+    eq(r.status, 403, 'a partner is refused');
+    const cfg = await leader.post('/api/admin/points-config', { fresh_rate: 999, scraps_rate: 999 });
+    eq(cfg.status, 403, 'a partner cannot change the rates');
+  });
+
   await s.check('a text file renamed as a photo is refused', async () => {
     const r = await fighter.post('/api/donations', {
       leaderCode: CHARITY.code, itemsDesc: 'Rolls', weightKg: 3, useBy: futureIso(5)

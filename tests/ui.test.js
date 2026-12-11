@@ -25,6 +25,9 @@ async function collectDataStrings(base, adminEmail, adminPassword) {
   await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
   const b = await c.get('/api/bootstrap');
   const out = [];
+  // أسماء الشركاء في كتالوج المكافآت أسماء علم، مش واجهة — مش بنطالب بترجمتها
+  const rw = await c.get('/api/admin/rewards');
+  if (rw.status === 200 && rw.json && rw.json.rewards) rw.json.rewards.forEach((x) => { if (x.brand) out.push(x.brand); });
   (function walk(v) {
     if (v == null) return;
     if (typeof v === 'string') { if (v.trim()) out.push(v.trim()); return; }
