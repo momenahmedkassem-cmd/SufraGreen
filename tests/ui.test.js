@@ -252,6 +252,28 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     });
   }
 
+  // ---------- the driver run sheet, as a phone page ----------
+  await s.check('the driver run sheet follows the site language and fits a phone', async () => {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => { try { localStorage.setItem('sg_lang', 'ar'); } catch (e) {} });
+    await page.setCookie({ name: 'sg_sid', value: sessions.leader, url: base });
+    await page.goto(base + '/api/leader/run-sheet', { waitUntil: 'networkidle2' });
+    await new Promise((r) => setTimeout(r, 500));
+    const dir = await page.evaluate(() => document.documentElement.dir);
+    const body = await page.evaluate(() => document.body.innerText);
+    eq(dir, 'rtl', 'direction');
+    ok(/ورقة مشوار الاستلام/.test(body), 'Arabic heading is on screen');
+    for (const w of [320, 390]) {
+      await page.setViewport({ width: w, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+      await new Promise((r) => setTimeout(r, 300));
+      const m = await page.evaluate(MEASURE);
+      ok(m.scrollWidth <= m.innerWidth + 1, w + 'px: page is ' + m.scrollWidth + ' wide but the screen is ' + m.innerWidth);
+    }
+    await page.close();
+  });
+
   await s.check('desktop 1280 px layout is intact', async () => {
     const page = await open('admin', 'ar');
     await page.setViewport({ width: 1280, height: 900, deviceScaleFactor: 1 });

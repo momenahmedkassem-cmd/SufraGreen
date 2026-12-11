@@ -385,6 +385,25 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(after.status, 403, 'audit after logout');
   });
 
+  await s.check('the driver run sheet and the monthly receipt carry their Arabic copy', async () => {
+    const made = await fighter.post('/api/donations', {
+      leaderCode: CHARITY.code, itemsDesc: 'Run sheet bread', weightKg: 7, useBy: futureIso(6)
+    });
+    eq(made.status, 201, 'donation created');
+    const accepted = await leader.post('/api/donations/' + made.json.donation.id + '/accept', { eta: '7 PM' });
+    eq(accepted.status, 200, 'accepted');
+    const sheet = await leader.get('/api/leader/run-sheet');
+    eq(sheet.status, 200, 'run sheet');
+    includes(sheet.text, 'data-ar=', 'Arabic copy in the run sheet');
+    includes(sheet.text, 'ورقة مشوار الاستلام', 'Arabic run-sheet heading');
+    includes(sheet.text, 'Run sheet bread', 'the stop is listed');
+    const month = new Date().toISOString().slice(0, 7);
+    const receipt = await fighter.get('/api/fighters/' + KITCHEN.code + '/receipt?month=' + month);
+    eq(receipt.status, 200, 'receipt');
+    includes(receipt.text, 'data-ar=', 'Arabic copy in the receipt');
+    includes(receipt.text, 'إيصال الإنقاذ الشهري', 'Arabic receipt heading');
+  });
+
   await s.check('the owner page is for the owner only', async () => {
     const anonPage = await anon.get('/owner');
     eq(anonPage.status, 403, 'signed-out visitor');

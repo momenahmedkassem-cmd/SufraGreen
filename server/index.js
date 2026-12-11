@@ -57,6 +57,15 @@ function fighterKind(row) {
 const ALLERGENS = ['nuts', 'dairy', 'gluten', 'eggs', 'fish', 'soy', 'sesame'];
 const DIETARY = ['halal', 'vegetarian', 'vegan'];
 const MAX_USE_BY_DAYS = 7;
+// السكريبت المشترك للصفحات اللي بتتفتح لوحدها (ورقة المشوار والإيصال): بتقرأ نفس
+// مفتاح اللغة بتاع التطبيق (sg_lang) أو ?lang=، وبتحوّل النصوص من data-ar.
+const PAGE_LANG_SCRIPT = '<script>(function(){var lang=\'en\';try{lang=localStorage.getItem(\'sg_lang\')===\'ar\'?\'ar\':\'en\';}catch(e){}' +
+  'var q=location.search;if(q.indexOf(\'lang=ar\')>-1)lang=\'ar\';else if(q.indexOf(\'lang=en\')>-1)lang=\'en\';' +
+  'if(lang!==\'ar\')return;var h=document.documentElement;h.lang=\'ar\';h.dir=\'rtl\';' +
+  'var els=document.querySelectorAll(\'[data-ar]\');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute(\'data-ar\');}' +
+  'var tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),tn;' +
+  'while((tn=tw.nextNode())){if(tn.nodeValue.indexOf(\' kg\')>-1)tn.nodeValue=tn.nodeValue.replace(/ kg/g,\' كجم\');}' +
+  '})();</script>';
 
 function parseTags(raw) {
   if (!raw) return [];
@@ -1567,7 +1576,7 @@ function adminAnalyticsHtml() {
  </div>
 
  <h2 data-ar="حجم الإنقاذ في آخر ست شهور">Rescued volume, last six months</h2>
- <div class="panel"><div class="bars">${monthBars}</div></div>
+ <div class="panel">${months.length ? '<div class="bars">' + monthBars + '</div>' : monthBars}</div>
 
  <div class="split">
   <div>
@@ -1605,13 +1614,13 @@ function runSheetHtml(leader, rows) {
       <div class="num">${i + 1}</div>
       <div class="body">
         <div class="title">${escapeHtml(r.items_desc)} <span>${r.weight_kg} kg</span></div>
-        <div class="meta">From <b>${escapeHtml(r.fighter_name)}</b> · #${r.fighter_code} · ${escapeHtml(r.fighter_category)}</div>
+        <div class="meta"><span data-ar="من">From</span> <b dir="auto">${escapeHtml(r.fighter_name)}</b> · #${r.fighter_code} · <span data-ar="${FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })] === 'Bakery' ? 'مخبز' : FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })] === 'Hotel' ? 'فندق' : 'مطبخ'}">${escapeHtml(FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })])}</span></div>
         <div class="meta">📍 ${escapeHtml(r.pickup_location || 'Cairo')}</div>
-        <div class="meta">Window: <b>${escapeHtml(r.eta || '—')}</b> · Use by: <b>${r.use_by ? displayDate(r.use_by) : '—'}</b> · PIN <span class="pin">${escapeHtml(r.pin)}</span></div>
-        ${r.notes ? `<div class="meta dim">Note: ${escapeHtml(r.notes)}</div>` : ''}
-        ${r.map_url ? `<div class="meta dim">Map: ${escapeHtml(r.map_url)}</div>` : ''}
+        <div class="meta"><span data-ar="معاد الاستلام:">Window:</span> <b>${escapeHtml(r.eta || '—')}</b> · <span data-ar="يُستهلك قبل:">Use by:</span> <b>${r.use_by ? displayDate(r.use_by) : '—'}</b> · <span data-ar="كود التسليم">PIN</span> <span class="pin">${escapeHtml(r.pin)}</span></div>
+        ${r.notes ? `<div class="meta dim"><span data-ar="ملحوظة:">Note:</span> ${escapeHtml(r.notes)}</div>` : ''}
+        ${r.map_url ? `<div class="meta dim"><span data-ar="الخريطة:">Map:</span> ${escapeHtml(r.map_url)}</div>` : ''}
       </div>
-      <div class="tick">collected<br><span></span></div>
+      <div class="tick"><span data-ar="اتلم">collected</span><br><span class="box"></span></div>
     </div>`).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1640,12 +1649,12 @@ function runSheetHtml(leader, rows) {
 </style></head><body>
 <div class="sheet">
   <div class="top">
-    <h1>Pickup run sheet — ${escapeHtml(leader.org || leader.name)}</h1>
-    <p>${escapeHtml(leader.name)} · partner #${leader.code} · ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${rows.length} stop${rows.length === 1 ? '' : 's'} · ${Math.round(totalKg)} kg</p>
+    <h1><span data-ar="ورقة مشوار الاستلام —">Pickup run sheet —</span> ${escapeHtml(leader.org || leader.name)}</h1>
+    <p dir="auto">${escapeHtml(leader.name)} · <span data-ar="شريك">partner</span> #${leader.code} · ${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })} · ${rows.length} <span data-ar="محطة">stop${rows.length === 1 ? '' : 's'}</span> · ${Math.round(totalKg)} kg</p>
   </div>
-  <div class="body">${card || '<div class="empty">No accepted pickups waiting. Accept a request in the app and it appears here.</div>'}</div>
-  <div class="foot">Tick each stop when the food is in the van, then confirm the handover in the app with a photo. The kitchen sees the same confirmation.</div>
-</div></body></html>`;
+  <div class="body">${card || '<div class="empty" data-ar="مفيش استلامات مقبولة مستنية. اقبل طلب من التطبيق وهتلاقيه هنا.">No accepted pickups waiting. Accept a request in the app and it appears here.</div>'}</div>
+  <div class="foot" data-ar="علّم على كل محطة لما الأكل يبقى في العربية، وبعدين أكّد التسليم في التطبيق بصورة. المطبخ بيشوف نفس التأكيد.">Tick each stop when the food is in the van, then confirm the handover in the app with a photo. The kitchen sees the same confirmation.</div>
+</div>${PAGE_LANG_SCRIPT}</body></html>`;
 }
 
 function publicImpactHtml() {
@@ -1735,8 +1744,11 @@ function receiptHtml(f, month, rows, freshKg, compKg) {
   const meals = Math.round(freshKg * 2.5);
   const co2 = Math.round((freshKg + compKg) * 2.4);
   const label = new Date(month + '-01T00:00:00').toLocaleString('en-GB', { month: 'long', year: 'numeric' });
+  const labelAr = new Date(month + '-01T00:00:00').toLocaleString('ar-EG-u-nu-latn', { month: 'long', year: 'numeric' });
   const ref = 'SG-' + f.code + '-' + month.replace('-', '');
-  const line = (r) => `<tr><td>${r.id}</td><td>${displayDate(r.created_at)}</td><td>${r.stream === 'fresh' ? 'Fresh surplus' : 'Organic scraps'}</td><td>${escapeHtml(r.items_desc)}</td><td class="r">${r.weight_kg} kg</td></tr>`;
+  const line = (r) => `<tr><td>${r.id}</td><td>${displayDate(r.created_at)}</td><td>${r.stream === 'fresh'
+    ? '<span data-ar="فائض طازج">Fresh surplus</span>'
+    : '<span data-ar="بواقي عضوية">Organic scraps</span>'}</td><td>${escapeHtml(r.items_desc)}</td><td class="r">${r.weight_kg} kg</td></tr>`;
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SufraGreen — ${escapeHtml(f.name)} — ${label}</title>
 <style>
@@ -1760,24 +1772,24 @@ function receiptHtml(f, month, rows, freshKg, compKg) {
  @media print{body{background:#fff}.sheet{border:0;margin:0}.top{background:#064e3b !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 </style></head><body>
 <div class="sheet">
-  <div class="top"><h1>SufraGreen — Monthly Food Rescue Receipt</h1><p>${escapeHtml(f.name)} · ${escapeHtml(f.neighborhood || 'Cairo')} · Kitchen code #${f.code}</p></div>
+  <div class="top"><h1><span data-ar="سفرة خضراء — إيصال الإنقاذ الشهري">SufraGreen — Monthly Food Rescue Receipt</span></h1><p dir="auto">${escapeHtml(f.name)} · ${escapeHtml(f.neighborhood || 'Cairo')} · <span data-ar="كود المطبخ">Kitchen code</span> #${f.code}</p></div>
   <div class="body">
-    <h2>${label}</h2>
+    <h2 data-ar="${labelAr}">${label}</h2>
     <div class="grid">
-      <div class="card"><b>${Math.round(freshKg + compKg)} kg</b><span>Surplus diverted</span></div>
-      <div class="card"><b>${meals}</b><span>Meals provided</span></div>
-      <div class="card"><b>${co2} kg</b><span>CO₂e avoided</span></div>
+      <div class="card"><b>${Math.round(freshKg + compKg)} kg</b><span data-ar="فائض اتحوّل">Surplus diverted</span></div>
+      <div class="card"><b>${meals}</b><span data-ar="وجبات اتوفّرت">Meals provided</span></div>
+      <div class="card"><b>${co2} kg</b><span data-ar="انبعاثات CO₂e اتجنّبت">CO₂e avoided</span></div>
     </div>
-    <table><thead><tr><th>Shipment</th><th>Date</th><th>Stream</th><th>Items</th><th class="r">Weight</th></tr></thead><tbody>
-      ${rows.length ? rows.map(line).join('') : '<tr><td colspan="5" style="color:#a8a29e">No completed pickups in this month.</td></tr>'}
+    <table><thead><tr><th data-ar="الشحنة">Shipment</th><th data-ar="التاريخ">Date</th><th data-ar="النوع">Stream</th><th data-ar="الأكل">Items</th><th class="r" data-ar="الوزن">Weight</th></tr></thead><tbody>
+      ${rows.length ? rows.map(line).join('') : '<tr><td colspan="5" style="color:#a8a29e" data-ar="مفيش استلامات كاملة الشهر ده.">No completed pickups in this month.</td></tr>'}
     </tbody></table>
   </div>
   <div class="foot">
-    <span class="pill">Verified</span> &nbsp; Reference ${ref} · ${rows.length} pickup${rows.length === 1 ? '' : 's'} ·
-    Generated by SufraGreen on ${new Date().toLocaleDateString('en-GB')}.<br>
-    Figures are computed from completed handovers recorded in the SufraGreen platform (meal = 2.5 kg fresh surplus, CO₂e = 2.4 kg per kg diverted).
+    <span class="pill" data-ar="موثّق">Verified</span> &nbsp; <span data-ar="مرجع">Reference</span> ${ref} · ${rows.length} <span data-ar="استلام">pickup${rows.length === 1 ? '' : 's'}</span> ·
+    <span data-ar="اتولّد من سفرة خضراء في">Generated by SufraGreen on</span> ${new Date().toLocaleDateString('en-GB')}.<br>
+    <span data-ar="الأرقام دي محسوبة من التسليمات اللي اكتملت في منصة سفرة خضراء (الوجبة = ٢٫٥ كجم فائض طازج، وCO₂e = ٢٫٤ كجم لكل كجم اتحوّل).">Figures are computed from completed handovers recorded in the SufraGreen platform (meal = 2.5 kg fresh surplus, CO₂e = 2.4 kg per kg diverted).</span>
   </div>
-</div></body></html>`;
+</div>${PAGE_LANG_SCRIPT}</body></html>`;
 }
 
 function escapeHtml(v) {
