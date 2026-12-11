@@ -213,7 +213,10 @@ function syncAdminPassword() {
   if (!l) return null;
   if (l.email !== MASTER_EMAIL) db.prepare('UPDATE leaders SET email = ? WHERE id = ?').run(MASTER_EMAIL, l.id);
   const envSet = !!process.env.SG_ADMIN_PASSWORD && process.env.SG_ADMIN_PASSWORD !== PLACEHOLDER_PASS;
-  if (envSet && !hashMatches(MASTER_PASS, l.password_hash)) {
+  // المتغير بيحط الباسورد أول مرة بس. لو صاحب الحساب غيّره بنفسه من الموقع،
+  // إعادة التشغيل مش بترجّعه للقديم — وإلا اختياره لباسورده بيتمسح مع كل restart.
+  const alreadyChosen = !!l.password_hash && !hashMatches(PLACEHOLDER_PASS, l.password_hash) && !hashMatches(MASTER_PASS, l.password_hash);
+  if (envSet && !alreadyChosen && !hashMatches(MASTER_PASS, l.password_hash)) {
     db.prepare('UPDATE leaders SET password_hash = ? WHERE id = ?').run(hashPassword(MASTER_PASS), l.id);
     db.prepare('DELETE FROM sessions WHERE ref_id = ?').run(l.id);
   } else if (!l.password_hash) {

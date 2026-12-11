@@ -270,6 +270,8 @@
       state.isMasterLoggedIn = true;
       state.adminError = '';
       saveState();
+      // صاحب المنصة بيدخل على لوحة واحدة فيها كل حاجة، مش على تابات متفرقة
+      if (payload && payload.isOwner) { window.location.href = '/owner'; return; }
       renderApp();
       showToast('Welcome, Momen Ahmed Kassem!');
     }).catch(function () {

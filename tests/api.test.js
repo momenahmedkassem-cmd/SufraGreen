@@ -385,6 +385,43 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(after.status, 403, 'audit after logout');
   });
 
+  await s.check('the owner page is for the owner only', async () => {
+    const anonPage = await anon.get('/owner');
+    eq(anonPage.status, 403, 'signed-out visitor');
+    const ops = client(base);
+    await ops.post('/api/auth/admin', { email: 'ops@example.com', password: 'OpsPass12345' });
+    const opsPage = await ops.get('/owner');
+    eq(opsPage.status, 403, 'ordinary admin');
+    const ownerAgain = client(base);
+    const ownerSignIn = await ownerAgain.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(ownerSignIn.status, 200, 'owner signs in again');
+    const ownerPage = await ownerAgain.get('/owner');
+    eq(ownerPage.status, 200, 'owner');
+    includes(ownerPage.text, 'لوحة صاحب المنصة', 'heading');
+    for (const id of ['addUser', 'pwForm', 'resetForm', 'data-act="toggle"']) {
+      includes(ownerPage.text, id, 'control ' + id);
+    }
+  });
+
+  await s.check('his own password change survives a restart', async () => {
+    const c = client(base);
+    await c.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    const changed = await c.post('/api/admin/password', { current: adminPassword, next: 'NewOwnPass12345' });
+    eq(changed.status, 200, 'change the password');
+    // simulate what happens on every restart: the startup sync must not undo his choice
+    const { execFileSync } = require('node:child_process');
+    execFileSync(process.execPath, ['--no-warnings', '-e', 'require("./server/seed").syncAdminPassword()'], {
+      cwd: require('node:path').join(__dirname, '..'),
+      env: Object.assign({}, process.env, { SG_DATA_DIR: dataDir, SG_ADMIN_EMAIL: adminEmail, SG_ADMIN_PASSWORD: adminPassword, SG_LOG_LEVEL: 'silent' }),
+      encoding: 'utf8'
+    });
+    const fresh = client(base);
+    const oldLogin = await fresh.post('/api/auth/admin', { email: adminEmail, password: adminPassword });
+    eq(oldLogin.status, 401, 'the env password no longer signs in');
+    const newLogin = await fresh.post('/api/auth/admin', { email: adminEmail, password: 'NewOwnPass12345' });
+    eq(newLogin.status, 200, 'the password he chose still works after a restart');
+  });
+
   await s.check('sign out of other devices keeps the current one', async () => {
     const c = client(base);
     await c.post('/api/auth/leader', { code: CHARITY.code });

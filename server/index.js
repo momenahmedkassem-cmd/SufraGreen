@@ -1238,6 +1238,184 @@ async function api(req, res, url) {
 }
 
 // ---------- لوحة تحليل الشبكة للأدمن ----------
+
+// صفحة صاحب المنصة: شاشة واحدة فيها كل حاجة يعدّلها — من غير ما يتنقل بين شاشات.
+// محمية على السيرفر: صاحب الحساب بس (is_master)، مش أي أدمن.
+function ownerPageHtml(session) {
+  const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id) || {};
+  const kitchens = db.prepare(`SELECT f.id, f.code, f.name, f.kind, f.category, f.neighborhood, f.total_kg
+    FROM fighters f ORDER BY f.total_kg DESC`).all();
+  const partners = db.prepare('SELECT * FROM leaders WHERE is_master = 0 AND is_admin = 0 ORDER BY status, created_at DESC').all();
+  const users = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 ORDER BY created_at ASC').all();
+  const pending = db.prepare("SELECT * FROM leader_requests WHERE status = 'pending' ORDER BY created_at DESC").all();
+  const counts = {
+    kitchens: kitchens.length,
+    partners: partners.filter((p2) => p2.status === 'approved').length,
+    pendingApps: pending.length
+  };
+  const kindAr = { kitchen: 'مطبخ', bakery: 'مخبز', hotel: 'فندق', charity: 'جمعية خيرية', collector: 'جامع' };
+  const partnerRows = partners.map((p2) => {
+    const k = partnerKind(p2);
+    const suspended = p2.status !== 'approved';
+    return `<div class="row"><div><b dir="auto">${escapeHtml(p2.name)}</b><span dir="auto">${escapeHtml(p2.org || '')} · #${p2.code} · ${kindAr[k]}</span></div>` +
+      `<button class="act ${suspended ? 'ok' : 'warn'}" data-act="toggle" data-code="${p2.code}">${suspended ? 'رجّعه' : 'وقفه'}</button></div>`;
+  }).join('') || '<p class="muted">مفيش جمعيات لسه.</p>';
+  const appRows = pending.map((r) => {
+    const k = partnerKind(r);
+    return `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b><span dir="auto">${escapeHtml(r.org || '')} · ${kindAr[k]} · ${escapeHtml(r.neighborhood || '')}</span></div>` +
+      `<span class="acts"><button class="act ok" data-act="approve" data-id="${r.id}">اعتمد</button>` +
+      `<button class="act warn" data-act="reject" data-id="${r.id}">ارفض</button></span></div>`;
+  }).join('') || '<p class="muted">مفيش طلبات مستنية.</p>';
+  const userRows = users.map((u) => `<div class="row"><div><b dir="auto">${escapeHtml(u.name)}</b><span dir="auto">${escapeHtml(u.email || '')}${u.is_master ? ' · صاحب المنصة' : ''}</span></div><em>${u.is_master ? '—' : 'أدمن'}</em></div>`).join('') || '<p class="muted">مفيش مستخدمين تانيين.</p>';
+  const kitchenRows = kitchens.map((k) => {
+    const kind = k.kind && kindAr[k.kind] ? k.kind : (k.category === 'bakery' || k.category === 'hotel' ? k.category : 'kitchen');
+    return `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b><span dir="auto">#${k.code} · ${kindAr[kind]} · ${escapeHtml(k.neighborhood || '')}</span></div><em>${Math.round(k.total_kg)} كجم</em></div>`;
+  }).join('') || '<p class="muted">مفيش مطابخ لسه.</p>';
+
+  return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لوحة صاحب المنصة — SufraGreen</title>
+<style>
+ :root{--ink:#1c1917;--green:#064e3b;--paper:#fdfbf7;--line:#e7e5e4}
+ *{box-sizing:border-box}
+ body{margin:0;font-family:"Segoe UI",Tahoma,system-ui,sans-serif;background:var(--paper);color:var(--ink);padding-bottom:40px}
+ .hero{background:var(--green);color:#fff;padding:20px 16px}
+ .hero h1{margin:0;font-size:20px}
+ .hero p{margin:6px 0 0;font-size:12px;opacity:.85}
+ .hero a{color:#a7f3d0;font-size:12px;font-weight:700}
+ .wrap{max-width:720px;margin:0 auto;padding:0 12px}
+ .nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+ .num{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}
+ .num b{display:block;font-size:20px;color:var(--green)}
+ .num span{font-size:10px;color:#78716c;font-weight:700}
+ h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:#78716c;margin:18px 0 8px}
+ .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:4px 12px}
+ .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #f5f5f4;flex-wrap:wrap}
+ .row:last-child{border-bottom:0}
+ .row b{display:block;font-size:13px}
+ .row span{display:block;font-size:11px;color:#78716c;margin-top:1px}
+ .row em{font-style:normal;font-size:12px;font-weight:700;color:var(--green);font-family:ui-monospace,monospace}
+ .act{border:1px solid var(--line);background:#fff;border-radius:9px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;color:#44403c}
+ .act.ok{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+ .act.warn{background:#fffbeb;border-color:#fcd34d;color:#92400e}
+ .acts{display:flex;gap:6px}
+ .muted{color:#a8a29e;font-size:12px;padding:10px 0}
+ form{display:grid;gap:8px;padding:12px 0}
+ input{width:100%;padding:10px;border:1px solid #d6d3d1;border-radius:10px;font-size:14px;background:#fdfbf7}
+ button.submit{background:var(--green);color:#fff;border:0;border-radius:10px;padding:11px;font-size:13px;font-weight:800;cursor:pointer}
+ .note{font-size:11px;color:#78716c;line-height:1.7;padding:8px 0}
+ .toast{position:fixed;inset-inline:12px;bottom:12px;background:#1c1917;color:#fff;padding:11px 14px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+ .toast.show{opacity:1}
+</style></head><body>
+<div class="hero"><div class="wrap">
+ <h1>لوحة صاحب المنصة</h1>
+ <p>${escapeHtml(me.name || '')} · ${escapeHtml(me.email || '')} · كل حاجة في النظام من شاشة واحدة</p>
+ <p><a href="/">افتح الموقع</a> · <a href="/status">حالة النظام</a> · <a href="/admin/analytics">التحليلات</a></p>
+</div></div>
+<div class="wrap">
+ <div class="nums">
+  <div class="num"><b>${counts.kitchens}</b><span>مطابخ</span></div>
+  <div class="num"><b>${counts.partners}</b><span>جمعيات</span></div>
+  <div class="num"><b>${counts.pendingApps}</b><span>طلبات مستنية</span></div>
+ </div>
+
+ <h2>طلبات الانضمام المستنية</h2>
+ <div class="card">${appRows}</div>
+
+ <h2>الجمعيات والجامعين</h2>
+ <div class="card">${partnerRows}</div>
+
+ <h2>المطابخ</h2>
+ <div class="card">${kitchenRows}</div>
+
+ <h2>المستخدمين</h2>
+ <div class="card">${userRows}
+  <form id="addUser">
+   <input name="name" placeholder="الاسم" required>
+   <input name="email" type="email" placeholder="الإيميل" required>
+   <input name="password" type="password" placeholder="باسورد مبدئي (8 حروف على الأقل)" required>
+   <button class="submit" type="submit">ضيف مستخدم</button>
+  </form>
+ </div>
+
+ <h2>باسوردي</h2>
+ <div class="card">
+  <form id="pwForm">
+   <input name="current" type="password" placeholder="الباسورد الحالي" required>
+   <input name="next" type="password" placeholder="الباسورد الجديد (10 حروف على الأقل)" required>
+   <input name="confirm" type="password" placeholder="تأكيد الباسورد الجديد" required>
+   <button class="submit" type="submit">غيّر الباسورد</button>
+  </form>
+  <div class="note">بعد التغيير هتفضل داخل على الجهاز ده، وأي جهاز تاني هيتقفل.</div>
+ </div>
+
+ <h2>تصفير النظام</h2>
+ <div class="card">
+  <div class="note">بيمسح كل المطابخ والجمعيات والشحنات والرسايل نهائيًا. بيطلب باسوردك للتأكيد.</div>
+  <form id="resetForm">
+   <input name="password" type="password" placeholder="باسوردك للتأكيد" required>
+   <button class="submit" type="submit" style="background:#991b1b">امسح كل حاجة</button>
+  </form>
+ </div>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(function () {
+  var toastEl = document.getElementById('toast');
+  function toast(msg) { toastEl.textContent = msg; toastEl.className = 'toast show'; setTimeout(function () { toastEl.className = 'toast'; }, 3200); }
+  function post(path, body) {
+    return fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body || {}) })
+      .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); });
+  }
+  document.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-act]');
+    if (!btn) return;
+    var act = btn.getAttribute('data-act');
+    var path = null;
+    if (act === 'toggle') path = '/api/admin/partners/' + encodeURIComponent(btn.getAttribute('data-code')) + '/toggle';
+    if (act === 'approve') path = '/api/admin/requests/' + encodeURIComponent(btn.getAttribute('data-id')) + '/approve';
+    if (act === 'reject') path = '/api/admin/requests/' + encodeURIComponent(btn.getAttribute('data-id')) + '/reject';
+    if (!path) return;
+    btn.disabled = true;
+    post(path, {}).then(function (r) {
+      if (r.status >= 200 && r.status < 300) { toast('تم'); setTimeout(function () { location.reload(); }, 500); }
+      else { btn.disabled = false; toast((r.body && r.body.error) || 'مش عارف أعمل كده دلوقتي.'); }
+    }).catch(function () { btn.disabled = false; toast('مش قادر أوصل للسيرفر.'); });
+  });
+  document.getElementById('addUser').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    post('/api/admin/admins', { name: f.name.value.trim(), email: f.email.value.trim(), password: f.password.value })
+      .then(function (r) {
+        if (r.status === 201) { toast('اتضاف'); setTimeout(function () { location.reload(); }, 500); }
+        else toast((r.body && r.body.error) || 'مش عارف أضيفه.');
+      }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
+  });
+  document.getElementById('pwForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    if (f.next.value !== f.confirm.value) { toast('التأكيد مش مطابق.'); return; }
+    post('/api/admin/password', { current: f.current.value, next: f.next.value })
+      .then(function (r) {
+        if (r.status === 200) { f.reset(); toast('اتغيّر. الأجهزة التانية اتقفلت.'); }
+        else toast((r.body && r.body.error) || 'مش عارف أغيّره.');
+      }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
+  });
+  document.getElementById('resetForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    if (!confirm('ده هيمسح كل حاجة نهائيًا. متأكد؟')) return;
+    post('/api/admin/reset', { password: f.password.value })
+      .then(function (r) {
+        if (r.status === 200) { f.reset(); toast('اتصفّر'); setTimeout(function () { location.reload(); }, 700); }
+        else toast((r.body && r.body.error) || 'مش عارف أصفّره.');
+      }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
+  });
+})();
+</script>
+</body></html>`;
+}
+
 function adminAnalyticsHtml() {
   const completed = db.prepare(`${DONATION_SELECT} WHERE d.status = 'Completed' ORDER BY d.completed_at DESC`).all();
   const freshKg = completed.filter((r) => r.stream === 'fresh').reduce((a, r) => a + r.weight_kg, 0);
@@ -1808,6 +1986,18 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/impact') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       return res.end(publicImpactHtml());
+    }
+    if (url.pathname === '/owner' || url.pathname === '/owner/') {
+      const s2 = getSession(req);
+      if (!s2 || !ownerOf(s2)) {
+        res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end('<!DOCTYPE html><meta charset="utf-8"><title>SufraGreen</title>' +
+          '<body style="font-family:system-ui;padding:40px;color:#1c1917;direction:rtl"><h1 style="font-size:20px">الصفحة دي لصاحب المنصة</h1>' +
+          '<p style="font-size:13px;color:#78716c">ادخل بحساب صاحب المنصة الأول، وبعدين افتح الصفحة دي تاني.</p>' +
+          '<a href="/" style="font-size:13px;color:#064e3b">رجوع لسفرة خضراء</a></body>');
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(ownerPageHtml(s2));
     }
     if (url.pathname === '/admin/analytics') {
       const s = getSession(req);
