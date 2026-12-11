@@ -344,6 +344,33 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(opsExport.status, 200, 'and still export');
   });
 
+  await s.check('the owner can add a partner directly and edit it; an ordinary admin cannot', async () => {
+    const made = await admin.post('/api/admin/partners', { name: 'Nile Hand Collectors', org: 'Zamalek', kind: 'collector', neighborhood: 'Zamalek' });
+    eq(made.status, 201, 'create');
+    eq(made.json.leader.kind, 'collector', 'kind on the new partner');
+    ok(/^\d{5}$/.test(String(made.json.leader.code)), 'a 5-digit code was issued');
+    const code = made.json.leader.code;
+
+    const signedIn = await client(base).post('/api/auth/leader', { code });
+    eq(signedIn.status, 200, 'the new partner can sign in with its code');
+    eq(signedIn.json.session.role, 'leader', 'as a partner');
+
+    const edited = await admin.post('/api/admin/partners/' + code + '/edit', { name: 'Nile Collectors', org: 'Zamalek & Downtown', kind: 'charity' });
+    eq(edited.status, 200, 'edit');
+    eq(edited.json.leader.name, 'Nile Collectors', 'new name');
+    eq(edited.json.leader.kind, 'charity', 'new kind');
+    const bootstrapAfter = await admin.get('/api/bootstrap');
+    const seen = bootstrapAfter.json.leaders.find((l) => String(l.code) === String(code));
+    ok(!!seen && seen.kindLabel === 'Charity', 'the change is visible to everyone');
+
+    const ops = client(base);
+    await ops.post('/api/auth/admin', { email: 'ops@example.com', password: 'OpsPass12345' });
+    const opsCreate = await ops.post('/api/admin/partners', { name: 'X', org: 'Y', kind: 'charity' });
+    eq(opsCreate.status, 403, 'ordinary admin cannot add a partner');
+    const opsEdit = await ops.post('/api/admin/partners/' + code + '/edit', { name: 'Hijack' });
+    eq(opsEdit.status, 403, 'ordinary admin cannot edit a partner');
+  });
+
   await s.check('the audit log records what happened', async () => {
     const r = await admin.get('/api/admin/audit');
     eq(r.status, 200, 'status');

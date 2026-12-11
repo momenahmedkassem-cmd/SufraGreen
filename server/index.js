@@ -995,6 +995,41 @@ async function api(req, res, url) {
     });
   }
 
+  // صاحب المنصة يضيف جمعية أو جامع على طول، من غير ما يستنى تقديم
+  if (method === 'POST' && p === 'admin/partners') {
+    needOwner(session);
+    const body = await readBody(req);
+    const name = str(body.name, 120);
+    const org = str(body.org, 120);
+    need(!!name && !!org, 'Add the name and the organization.');
+    const kind = PARTNER_KINDS.includes(body.kind) ? body.kind : 'charity';
+    const id = nextId('leaders', 'L-', 1, 3);
+    const code = uniqueCode();
+    const now = new Date().toISOString();
+    db.prepare(`INSERT INTO leaders (id, code, name, org, specialty, kind, neighborhood, phone, is_master, is_admin, status, approved_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 'approved', ?, ?)`)
+      .run(id, code, name, org, kind === 'collector' ? 'compost' : 'charity', kind,
+        str(body.neighborhood, 80), str(body.phone, 30) || '01000000000', now, now);
+    audit('admin:' + session.ref_id, 'partner.created', 'leader', id);
+    return json(res, 201, { ok: true, leader: leaderOut(db.prepare('SELECT * FROM leaders WHERE id = ?').get(id)) });
+  }
+
+  // وتعديل بيانات جمعية موجودة (الاسم، الجهة، النوع)
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'partners' && parts[3] === 'edit') {
+    needOwner(session);
+    const row = db.prepare('SELECT * FROM leaders WHERE code = ?').get(parts[2]);
+    need(!!row, 'That partner account no longer exists.', 404);
+    need(!row.is_admin, 'Admins are managed in Team & Access.', 400);
+    const body = await readBody(req);
+    const name = str(body.name, 120) || row.name;
+    const org = str(body.org, 120) || row.org;
+    const kind = PARTNER_KINDS.includes(body.kind) ? body.kind : partnerKind(row);
+    db.prepare('UPDATE leaders SET name = ?, org = ?, kind = ?, specialty = ? WHERE id = ?')
+      .run(name, org, kind, kind === 'collector' ? 'compost' : 'charity', row.id);
+    audit('admin:' + session.ref_id, 'partner.edited', 'leader', row.id);
+    return json(res, 200, { ok: true, leader: leaderOut(db.prepare('SELECT * FROM leaders WHERE id = ?').get(row.id)) });
+  }
+
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'partners' && parts[3] === 'toggle') {
     needOwner(session);
     const row = db.prepare('SELECT * FROM leaders WHERE code = ?').get(parts[2]);
@@ -1267,7 +1302,15 @@ function ownerPageHtml(session) {
     const k = partnerKind(p2);
     const suspended = p2.status !== 'approved';
     return `<div class="row"><div><b dir="auto">${escapeHtml(p2.name)}</b><span dir="auto">${escapeHtml(p2.org || '')} · #${p2.code} · ${kindAr[k]}</span></div>` +
-      `<button class="act ${suspended ? 'ok' : 'warn'}" data-act="toggle" data-code="${p2.code}">${suspended ? 'رجّعه' : 'وقفه'}</button></div>`;
+      `<span class="acts"><button class="act" data-act="edit-open">تعديل</button>` +
+      `<button class="act ${suspended ? 'ok' : 'warn'}" data-act="toggle" data-code="${p2.code}">${suspended ? 'رجّعه' : 'وقفه'}</button></span></div>` +
+      `<div class="edit hidden" id="edit-${p2.code}">` +
+        `<input class="ed-name" value="${escapeHtml(p2.name)}" placeholder="الاسم">` +
+        `<input class="ed-org" value="${escapeHtml(p2.org || '')}" placeholder="الجهة">` +
+        `<select class="ed-kind"><option value="charity"${k === 'charity' ? ' selected' : ''}>جمعية خيرية</option>` +
+        `<option value="collector"${k === 'collector' ? ' selected' : ''}>جامع</option></select>` +
+        `<button class="act ok" data-act="edit" data-code="${p2.code}">حفظ التعديل</button>` +
+      `</div>`;
   }).join('') || '<p class="muted">مفيش جمعيات لسه.</p>';
   const appRows = pending.map((r) => {
     const k = partnerKind(r);
@@ -1313,6 +1356,9 @@ function ownerPageHtml(session) {
  input{width:100%;padding:10px;border:1px solid #d6d3d1;border-radius:10px;font-size:14px;background:#fdfbf7}
  button.submit{background:var(--green);color:#fff;border:0;border-radius:10px;padding:11px;font-size:13px;font-weight:800;cursor:pointer}
  .note{font-size:11px;color:#78716c;line-height:1.7;padding:8px 0}
+ select{width:100%;padding:10px;border:1px solid #d6d3d1;border-radius:10px;font-size:14px;background:#fdfbf7}
+ .edit{display:grid;gap:6px;padding:0 0 12px}
+ .edit.hidden{display:none}
  .toast{position:fixed;inset-inline:12px;bottom:12px;background:#1c1917;color:#fff;padding:11px 14px;border-radius:12px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
  .toast.show{opacity:1}
 </style></head><body>
@@ -1332,7 +1378,15 @@ function ownerPageHtml(session) {
  <div class="card">${appRows}</div>
 
  <h2>الجمعيات والجامعين</h2>
- <div class="card">${partnerRows}</div>
+ <div class="card">${partnerRows}
+  <form id="addPartner">
+   <input name="name" placeholder="اسم الجمعية أو الجامع" required>
+   <input name="org" placeholder="الجهة" required>
+   <input name="neighborhood" placeholder="المنطقة (اختياري)">
+   <select name="kind"><option value="charity">جمعية خيرية (فايض طازج)</option><option value="collector">جامع (بواقي للكمبوست)</option></select>
+   <button class="submit" type="submit">ضيف جمعية</button>
+  </form>
+ </div>
 
  <h2>المطابخ</h2>
  <div class="card">${kitchenRows}</div>
@@ -1381,6 +1435,24 @@ function ownerPageHtml(session) {
     if (!btn) return;
     var act = btn.getAttribute('data-act');
     var path = null;
+    if (act === 'edit-open') {
+      var box = document.getElementById('edit-' + btn.closest('.row').querySelector('[data-act="toggle"]').getAttribute('data-code'));
+      if (box) box.classList.toggle('hidden');
+      return;
+    }
+    if (act === 'edit') {
+      var code = btn.getAttribute('data-code');
+      var box2 = document.getElementById('edit-' + code);
+      post('/api/admin/partners/' + encodeURIComponent(code) + '/edit', {
+        name: box2.querySelector('.ed-name').value.trim(),
+        org: box2.querySelector('.ed-org').value.trim(),
+        kind: box2.querySelector('.ed-kind').value
+      }).then(function (r) {
+        if (r.status === 200) { toast('اتحفظ'); setTimeout(function () { location.reload(); }, 500); }
+        else toast((r.body && r.body.error) || 'مش عارف أحفظ.');
+      }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
+      return;
+    }
     if (act === 'toggle') path = '/api/admin/partners/' + encodeURIComponent(btn.getAttribute('data-code')) + '/toggle';
     if (act === 'approve') path = '/api/admin/requests/' + encodeURIComponent(btn.getAttribute('data-id')) + '/approve';
     if (act === 'reject') path = '/api/admin/requests/' + encodeURIComponent(btn.getAttribute('data-id')) + '/reject';
@@ -1390,6 +1462,15 @@ function ownerPageHtml(session) {
       if (r.status >= 200 && r.status < 300) { toast('تم'); setTimeout(function () { location.reload(); }, 500); }
       else { btn.disabled = false; toast((r.body && r.body.error) || 'مش عارف أعمل كده دلوقتي.'); }
     }).catch(function () { btn.disabled = false; toast('مش قادر أوصل للسيرفر.'); });
+  });
+  document.getElementById('addPartner').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    post('/api/admin/partners', { name: f.name.value.trim(), org: f.org.value.trim(), neighborhood: f.neighborhood.value.trim(), kind: f.kind.value })
+      .then(function (r) {
+        if (r.status === 201) { toast('اتضافت'); setTimeout(function () { location.reload(); }, 500); }
+        else toast((r.body && r.body.error) || 'مش عارف أضيفها.');
+      }).catch(function () { toast('مش قادر أوصل للسيرفر.'); });
   });
   document.getElementById('addUser').addEventListener('submit', function (e) {
     e.preventDefault();
