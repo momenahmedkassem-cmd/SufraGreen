@@ -372,6 +372,30 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     await page.close();
   });
 
+  // مطبخ بيسجّل بنفسه بالنوع الافتراضي (kitchen): الشاشة كانت بتكسر لأن الكاتالوج
+  // ما كانش فيه 'kitchen'، والشريط الأصفر بيقول له إنه مستني موافقة
+  await s.check('a kitchen that registers itself gets a working screen and a waiting banner', async () => {
+    const c = client(base);
+    const made = await c.post('/api/fighters', { name: 'مطبخ مستني الموافقة', kind: 'kitchen', neighborhood: 'الدقي' });
+    eq(made.status, 201, 'register');
+    const page = await browser.newPage();
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+    await page.goto(base + '/', { waitUntil: 'domcontentloaded' });
+    await page.setCookie({ name: 'sg_sid', value: c.cookie().replace(/^sg_sid=/, ''), url: base });
+    await page.reload({ waitUntil: 'networkidle2' });
+    await new Promise((r) => setTimeout(r, 1600));
+    const bad = errors.filter((m) => /singular|Cannot read/.test(m));
+    eq(bad.length, 0, 'the screen renders without a script error: ' + JSON.stringify(bad.slice(0, 2)));
+    const strip = await page.evaluate(() => {
+      const el = document.getElementById('sgPendingKitchen');
+      return el ? el.innerText : '';
+    });
+    ok(/مستني موافقة/.test(strip), 'the waiting banner is on screen: ' + JSON.stringify(strip.slice(0, 60)));
+    await page.close();
+  });
+
   await browser.close();
   return s;
 }

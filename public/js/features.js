@@ -12,6 +12,10 @@
   /* ---------- 1) المطابخ التجارية بس ---------- */
   try {
     delete FIGHTER_CATEGORIES.home;
+    // 'kitchen' هو النوع الافتراضي في التسجيل، وكان ناقص من الكاталوج هنا،
+    // فأي مطبخ بيسجّل بنفسه كان بيكسر شاشة المطبخ (الكود بيدوّر على .singular).
+    FIGHTER_CATEGORIES.kitchen = { id: 'kitchen', label: 'Kitchens', singular: 'Kitchen', icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' };
+    FIGHTER_CATEGORIES.restaurant = FIGHTER_CATEGORIES.restaurant || { id: 'restaurant', label: 'Restaurants', singular: 'Restaurant', icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' };
     FIGHTER_CATEGORIES.bakery = { id: 'bakery', label: 'Bakeries', singular: 'Bakery', icon: 'croissant', badgeBg: 'bg-amber-100 text-amber-900' };
     FIGHTER_CATEGORIES.catering = { id: 'catering', label: 'Catering', singular: 'Catering', icon: 'utensils-crossed', badgeBg: 'bg-orange-100 text-orange-900' };
   } catch (e) {}
@@ -379,23 +383,6 @@
         if (/^\s*\d[\d\s]*$/.test(inp.value || '') && String(inp.value).replace(/\s/g, '').length === 5) inp.value = '';
         if (/^\s*\d[\d\s]*$/.test(inp.placeholder || '') && String(inp.placeholder).replace(/\s/g, '').length === 5) inp.placeholder = '•••••';
       });
-    }
-    // مطبخ سجّل بنفسه ولسه مستني موافقة صاحب المنصة
-    var activeK = null;
-    if (state.mode === 'fighter') {
-      activeK = (state.fighters || []).find(function (f) { return f.code === state.activeFighterCode; }) || (state.fighters || [])[0];
-    }
-    if (activeK && activeK.approved === false && !document.getElementById('sgPendingKitchen')) {
-      var pbox = document.createElement('div');
-      pbox.id = 'sgPendingKitchen';
-      pbox.className = 'bg-amber-50 border border-amber-300 rounded-2xl p-4 space-y-1';
-      pbox.innerHTML = '<h3 class="text-sm font-extrabold text-amber-900">حسابك مستني موافقة صاحب المنصة</h3>' +
-        '<p class="text-[11px] text-amber-800 leading-relaxed">كودك شغال وتقدر تشوف كل حاجة، بس أول طلب استلام بيفتح بعد الموافقة. لو مستعجل، ابعت من صفحة «محتاج الكود؟» في الموقع.</p>' +
-        '<p class="text-[11px] text-amber-700">Your kitchen is waiting for the operator to approve it. Posting a pickup opens once it is approved.</p>';
-      var donate2 = root.querySelector('form[onsubmit*="sendDonation"]');
-      var anchor2 = donate2 ? (donate2.closest('div.bg-white') || donate2) : null;
-      if (anchor2 && anchor2.parentElement) anchor2.parentElement.insertBefore(pbox, anchor2);
-      else root.insertBefore(pbox, root.firstChild);
     }
     if (noKitchens && state.mode === 'fighter' && !document.getElementById('sgNoKitchens')) {
       var box = document.createElement('div');
@@ -1349,6 +1336,21 @@
     }
   }
 
+  // مطبخ سجّل بنفسه ولسه مستني موافقة صاحب المنصة — شريط فوق مساحة المطبخ
+  function pendingKitchenStrip(root) {
+    if (!root || !state.sessionRole) return;
+    var f = (state.fighters || []).find(function (x) { return x.code === state.activeFighterCode; });
+    if (!f || f.approved !== false) return;
+    if (document.getElementById('sgPendingKitchen')) return;
+    var box = document.createElement('div');
+    box.id = 'sgPendingKitchen';
+    box.className = 'bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-1';
+    box.innerHTML = '<h3 class="text-sm font-extrabold text-amber-900">حسابك مستني موافقة صاحب المنصة</h3>' +
+      '<p class="text-[11px] text-amber-800 leading-relaxed">كودك شغال وتقدر تشوف كل حاجة، بس أول طلب استلام بيفتح بعد الموافقة. لو مستعجل، ابعت من صفحة «محتاج الكود؟» في الموقع.</p>' +
+      '<p class="text-[11px] text-amber-700">Your kitchen is waiting for the operator to approve it. Posting a pickup opens once it is approved.</p>';
+    root.insertBefore(box, root.firstChild);
+  }
+
   function pushStrip(root) {
     if (!state.sessionRole || !root) return;
     if (document.getElementById('sgPushStrip')) return;
@@ -1461,6 +1463,7 @@
         if (state.fighterSubView === 'donate') { addShelfLifeBox(); addSafetyBox(); addStandingCard(); }
       }
       if (mode === 'fighter') pointsCard();
+      if (mode === 'fighter') pendingKitchenStrip(root);
       pushStrip(root);
       hideDemoReset();
       if (mode === 'leader' || mode === 'admin') lostCodeBeside();
