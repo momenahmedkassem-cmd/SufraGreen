@@ -594,6 +594,7 @@
     var s = document.createElement('style');
     s.id = 'sgBaseFix';
     s.textContent = [
+      '@media (max-width:359px){header .font-heading{font-size:16px}header .w-9{width:2rem;height:2rem}header a[href="/impact"]{display:none}}',
       '@media (max-width:1023px){.grid.lg\\:grid-cols-12{grid-template-columns:minmax(0,1fr)}}',
       '@media (max-width:767px){.grid.md\\:grid-cols-2,.grid.md\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',
       '@media (max-width:639px){.grid.sm\\:grid-cols-2,.grid.sm\\:grid-cols-3{grid-template-columns:minmax(0,1fr)}}',

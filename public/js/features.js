@@ -1073,6 +1073,50 @@
   }
   window.SG_ROLE_CARDS = roleCards;
 
+  // طبقة الأكل المتساقط كانت حروف إيموجي، وبتطلع مربع فاضي على أي جهاز ملهوش
+  // خط إيموجي. بنرسم ورقة خضراء للطازج ودائرة مشطوبة للبواقي بدالها.
+  function shapeSvg(spoiled, size) {
+    var s = Math.max(14, Math.round(size));
+    if (spoiled) {
+      return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="1.5" aria-hidden="true">' +
+        '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg>';
+    }
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="#a7f3d0" stroke-width="1.5" aria-hidden="true">' +
+      '<path d="M4 20c0-8.5 6.5-14.5 16-15 .8 10-5.5 15.5-13 15.5H4z"/><path d="M4 20c3.2-5.2 7.2-8.4 12-10.5"/></svg>';
+  }
+
+  function drawFallingShapes() {
+    var layer = document.getElementById('fallingFoodLayer');
+    if (!layer) return;
+    var items = layer.children;
+    for (var i = 0; i < items.length; i++) {
+      var el = items[i];
+      if (el.getAttribute('data-sg-shape') === '1') continue;
+      var spoiled = (el.className || '').indexOf('spoiled-item') > -1;
+      var size = parseFloat(el.style.fontSize) || 22;
+      el.innerHTML = shapeSvg(spoiled, size);
+      el.setAttribute('data-sg-shape', '1');
+    }
+  }
+  window.SG_DRAW_FALLING = drawFallingShapes;
+
+  var _initFallingFood = window.initFallingFoodLayer;
+  if (typeof _initFallingFood === 'function') {
+    window.initFallingFoodLayer = function () {
+      var r = _initFallingFood.apply(this, arguments);
+      drawFallingShapes();
+      return r;
+    };
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    drawFallingShapes();
+    var layer = document.getElementById('fallingFoodLayer');
+    if (layer && window.MutationObserver) {
+      new MutationObserver(function () { drawFallingShapes(); })
+        .observe(layer, { childList: true });
+    }
+  });
+
   var _renderApp = window.renderApp;
   window.renderApp = function () {
     var out = _renderApp.apply(this, arguments);
@@ -1141,7 +1185,7 @@
       var quiet = document.createElement('button');
       quiet.type = 'button';
       quiet.id = 'sgQuietSignIn';
-      quiet.className = 'py-1 leading-none text-[10px] font-bold text-stone-500 whitespace-nowrap hover:text-[#064e3b] cursor-pointer';
+      quiet.className = 'px-1.5 py-1.5 rounded-lg border border-stone-200 bg-white text-[11px] font-bold text-stone-600 whitespace-nowrap hover:bg-stone-100 hover:text-[#064e3b] cursor-pointer';
       quiet.textContent = (typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? 'دخول' : 'Sign in';
       quiet.onclick = function (e) {
         e.stopPropagation();
