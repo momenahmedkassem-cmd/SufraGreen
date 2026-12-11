@@ -2014,7 +2014,16 @@ function publicImpactHtml() {
     `<span data-ar="${labelAr}">${label}</span><i data-ar="${subAr}">${sub}</i></div>`;
   const rows = recent.map((r) => `<div class="row"><div><b>${escapeHtml(r.items_desc)}</b><span>${escapeHtml(r.fighter_name)} · ${escapeHtml(r.leader_name)} · ${displayDate(r.completed_at || r.created_at)}</span></div><em>${r.weight_kg} kg</em></div>`).join('');
   // الرقم والشرطة في span لوحده باتجاه LTR، وإلا العربي بيقلبهم ويطلعوا ".1"
-  const topRows = top.map((r, i) => `<div class="row"><div><b><span dir="ltr">${i + 1}.</span> ${escapeHtml(r.fighter_name)}</b><span>${escapeHtml(r.fighter_category || 'kitchen')} · ${escapeHtml(String(r.pickup_location || 'Cairo').split(',').slice(-2).join(',').trim())}</span></div><em>${Math.round(r.weight_kg)} kg</em></div>`).join('');
+  const impactKind = (cat) => {
+    const k = fighterKind({ category: cat });
+    return { en: FIGHTER_KIND_LABELS[k] || 'Kitchen', ar: k === 'bakery' ? 'مخبز' : k === 'hotel' ? 'فندق' : 'مطبخ' };
+  };
+  const topRows = top.map((r, i) => {
+    const kk = impactKind(r.fighter_category);
+    return `<div class="row"><div><b><span dir="ltr">${i + 1}.</span> ${escapeHtml(r.fighter_name)}</b>` +
+      `<span><span data-ar="${kk.ar}">${kk.en}</span> · ${escapeHtml(String(r.pickup_location || 'Cairo').split(',').slice(-2).join(',').trim())}</span></div>` +
+      `<em>${Math.round(r.weight_kg)} kg</em></div>`;
+  }).join('');
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="refresh" content="60">
