@@ -2372,16 +2372,43 @@ function serveStatic(req, res, url) {
   if (!file.startsWith(PUBLIC_DIR)) return json(res, 403, { error: 'Forbidden' });
   fs.readFile(file, (err, buf) => {
     if (err) {
-      // أي مسار غير موجود يرجّع الواجهة (SPA)
-      const indexFile = path.join(PUBLIC_DIR, 'index.html');
-      return fs.readFile(indexFile, (e2, html) => {
-        if (e2) return json(res, 404, { error: 'Not found' });
-        return sendFile(req, res, indexFile, html, '.html', 'no-store');
-      });
+      // مسار مش موجود: 404 حقيقي. زمان كان بيرجّع الواجهة بحالة 200،
+      // فأي لينك غلط كان بيبان شغال والزوار كانوا بيقعدوا على صفحة فاضية.
+      const ext = path.extname(file).toLowerCase();
+      if (ext && ext !== '.html') return json(res, 404, { error: 'Not found' });
+      return notFoundPage(req, res);
     }
     const ext = path.extname(file).toLowerCase();
     sendFile(req, res, file, buf, ext, ext === '.html' ? 'no-store' : 'public, max-age=3600');
   });
+}
+
+// صفحة ٤٠٤ بالعربي — نفس شكل الموقع، وفيها طريق راجع للصفحة الرئيسية
+function notFoundPage(req, res) {
+  const html = `<!doctype html><html lang="ar" dir="rtl"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>الصفحة مش موجودة · SufraGreen</title>
+<style>
+:root{--green:#065f46;--ink:#1c1917;--paper:#fdfbf7;--line:#e7e5e4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;line-height:1.8}
+.hero{background:var(--green);color:#fff;padding:28px 20px}
+.wrap{max-width:560px;margin:0 auto}
+h1{margin:0 0 6px;font-size:20px}
+p{margin:0 0 10px;font-size:14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:18px;margin:18px 0}
+a.btn{display:inline-block;background:var(--green);color:#fff;text-decoration:none;border-radius:10px;padding:11px 16px;font-weight:800;font-size:14px}
+.muted{color:#78716c;font-size:12px}
+</style></head><body>
+<div class="hero"><div class="wrap"><h1>الصفحة مش موجودة</h1>
+<p>اللينك اللي فتحته مش موجود على الموقع. يمكن اتغيّر أو اتكتب غلط.</p></div></div>
+<div class="wrap"><div class="card">
+<p>الرابط اللي جربته: <span dir="ltr" style="font-family:monospace">${escapeHtml(String(req.url || '').slice(0, 120))}</span></p>
+<p><a class="btn" href="/">افتح الصفحة الرئيسية</a></p>
+<p class="muted">This page does not exist. <a href="/">Go to the home page</a>.</p>
+</div></div></body></html>`;
+  res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(req.method === 'HEAD' ? undefined : html);
 }
 
 // ---------- نسخ احتياطي تلقائي ----------

@@ -41,8 +41,12 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     const api = await anon.get('/api/status');
     eq(api.status, 200, 'status api');
     eq(api.json.version, PKG_VERSION, 'status api version');
-    const js = await anon.get('/public/js/i18n.js');
+    // الصفحات بتتحمّل من جذر public، فالمسار الصح /js/i18n.js.
+    // (قبل كده كان الاختبار بيطلب /public/js/i18n.js ويعدّي، لأن أي مسار
+    // مش موجود كان بيرجّع الواجهة بحالة 200 — يعني الاختبار كان بيكدب.)
+    const js = await anon.get('/js/i18n.js');
     eq(js.status, 200, 'i18n.js');
+    includes(js.text, 'SufraGreen', 'and it is really the script, not the page');
   });
 
   await s.check('the analytics page is admin only and carries its Arabic copy', async () => {
@@ -324,6 +328,19 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(test.status, 200, 'the owner can send a test push');
     const notOwner = await leader.post('/api/admin/push/test', {});
     eq(notOwner.status, 403, 'a partner cannot send a test push');
+  });
+
+  await s.check('a wrong address answers 404 instead of pretending the page exists', async () => {
+    const miss = await anon.get('/no-such-page-here');
+    eq(miss.status, 404, 'an unknown page is a 404');
+    includes(miss.text, 'الصفحة مش موجودة', 'the 404 page is in Arabic');
+    includes(miss.text, 'افتح الصفحة الرئيسية', 'and offers a way back');
+    const missingAsset = await anon.get('/js/nope-not-here.js');
+    eq(missingAsset.status, 404, 'a missing script is a 404 too');
+    const home = await anon.get('/');
+    eq(home.status, 200, 'the home page still works');
+    const status = await anon.get('/status');
+    eq(status.status, 200, 'the status page still works');
   });
 
   await s.check('the owner can run a health check on demand, and only the owner', async () => {
