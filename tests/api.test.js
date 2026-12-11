@@ -308,6 +308,25 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(twice.status, 400, 'voiding twice is refused');
   });
 
+  await s.check('a kitchen that lost its code can ask for it, and the owner sees the request', async () => {
+    const anon2 = client(base);
+    const bad = await anon2.post('/api/code-requests', { kind: 'fighter', name: 'X', phone: '12' });
+    eq(bad.status, 400, 'a short phone number is refused');
+    const req = await anon2.post('/api/code-requests', { kind: 'fighter', name: 'El-Maadi Artisan Bakery', phone: '01012345678' });
+    eq(req.status, 201, 'the request is accepted');
+    const list = await admin.get('/api/admin/code-requests');
+    eq(list.status, 200, 'the owner can read the queue');
+    const mine = list.json.requests.find((r) => r.name === 'El-Maadi Artisan Bakery');
+    ok(!!mine, 'the request is in the queue');
+    eq(mine.phone, '201012345678', 'the phone is stored in the WhatsApp shape');
+    const done = await admin.post('/api/admin/code-requests/' + mine.id + '/done', {});
+    eq(done.status, 200, 'the owner closes the request');
+    const after = await admin.get('/api/admin/code-requests');
+    eq(after.json.requests.find((r) => r.id === mine.id).status, 'done', 'it is marked done');
+    const notOwner = await leader.get('/api/admin/code-requests');
+    eq(notOwner.status, 403, 'a partner cannot read the queue');
+  });
+
   await s.check('a partner cannot touch the rewards catalogue', async () => {
     const r = await leader.post('/api/admin/rewards', { brand: 'X', item: 'Y', cost: 10 });
     eq(r.status, 403, 'a partner is refused');

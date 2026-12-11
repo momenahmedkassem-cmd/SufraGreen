@@ -643,6 +643,22 @@ function verifyPassword(pw, stored) {
 // صاحب الحساب: الصلاحيات الكاملة بتتحدد من صف الحساب نفسه في قاعدة البيانات
 // (is_master)، مش من أي حاجة المتصفح بيبعتها. الأدمن العادي بيشوف ويصدّر،
 // لكن مش بيضيف حد ولا يمسح حد ولا يصفّر النظام.
+// أرقام الموبايل المصرية بتيجي باشكال كتير — بنحوّلها للشكل اللي واتساب بيفهمه
+function waNumber(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = '20' + d.slice(1);
+  if (d.length === 10 && d.startsWith('1')) d = '20' + d;
+  return d;
+}
+
+function waLink(phone, text) {
+  const n = waNumber(phone);
+  if (!n) return null;
+  return 'https://wa.me/' + n + '?text=' + encodeURIComponent(text || '');
+}
+
 function pointsRates() {
   const row = db.prepare('SELECT fresh_rate, scraps_rate FROM points_config WHERE id = 1').get();
   return { fresh: row ? row.fresh_rate : 20, scraps: row ? row.scraps_rate : 5 };
@@ -907,6 +923,40 @@ async function api(req, res, url) {
     });
     const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
     return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
+  }
+
+  // طلب استرجاع الكود — من غير جلسة، ومحدود بالمعدل زي أي مدخل تاني
+  if (method === 'POST' && parts[0] === 'code-requests' && !parts[1]) {
+    const body = await readBody(req, 16 * 1024);
+    const kind = body && body.kind === 'leader' ? 'leader' : 'fighter';
+    const name = str(body && body.name, 80);
+    const phone = str(body && body.phone, 30);
+    need(name.length > 1, 'اكتب اسم المطعم أو الجمعية زي ما سجّلته.');
+    need(waNumber(phone).length >= 10, 'اكتب رقم موبايل صحيح عشان نقدر نبعتلك الكود.');
+    const recent = db.prepare("SELECT COUNT(*) c FROM code_requests WHERE created_at > ?").get(new Date(Date.now() - 36e5).toISOString()).c;
+    need(recent < 60, 'في طلبات كتير دلوقتي — جرّب بعد شوية.');
+    const r = db.prepare('INSERT INTO code_requests (kind, name, phone, note, created_at) VALUES (?, ?, ?, ?, ?)')
+      .run(kind, name, waNumber(phone), str(body && body.note, 160) || null, new Date().toISOString());
+    audit('public', 'code.requested', 'code_request', String(r.lastInsertRowid));
+    return json(res, 201, { ok: true });
+  }
+
+  if (method === 'GET' && parts[0] === 'admin' && parts[1] === 'code-requests') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const rows = db.prepare('SELECT * FROM code_requests ORDER BY status = \'done\', id DESC LIMIT 100').all();
+    return json(res, 200, { ok: true, requests: rows.map((r) => ({
+      id: r.id, kind: r.kind, name: r.name, phone: r.phone, note: r.note, status: r.status, createdAt: r.created_at })) });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'code-requests' && parts[3] === 'done') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const row = db.prepare('SELECT * FROM code_requests WHERE id = ?').get(Number(parts[2]));
+    need(!!row, 'That request is gone.', 404);
+    db.prepare("UPDATE code_requests SET status = 'done', done_at = ? WHERE id = ?").run(new Date().toISOString(), row.id);
+    audit('owner:' + session.ref_id, 'code.request_done', 'code_request', String(row.id));
+    return json(res, 200, { ok: true });
   }
 
   /* ---------- نقاط المكافآت ---------- */
@@ -1459,6 +1509,21 @@ function ownerPageHtml(session) {
   const users = db.prepare('SELECT * FROM leaders WHERE is_admin = 1 ORDER BY created_at ASC').all();
   const pending = db.prepare("SELECT * FROM leader_requests WHERE status = 'pending' ORDER BY created_at DESC").all();
   const rates = pointsRates();
+  const codeRequests = db.prepare("SELECT * FROM code_requests WHERE status = 'open' ORDER BY id DESC LIMIT 30").all().map((r) => {
+    const digits = waNumber(r.phone);
+    const tail = digits.slice(-9);
+    let hit = null;
+    if (r.kind === 'leader') {
+      hit = db.prepare("SELECT code, name FROM leaders WHERE replace(replace(replace(phone, ' ', ''), '-', ''), '+', '') LIKE ?").get('%' + tail);
+    } else {
+      hit = db.prepare('SELECT code, name FROM fighters WHERE name LIKE ? LIMIT 1').get('%' + r.name + '%');
+    }
+    const msg = hit
+      ? 'أهلاً ' + hit.name + '، كود الدخول بتاعكم على سفرة خضراء: #' + hit.code + '. ادخل بيه من https://sufragreen.alwaysdata.net'
+      : 'أهلاً ' + r.name + '، بخصوص كود الدخول على سفرة خضراء: ';
+    return { id: r.id, kind: r.kind, name: r.name, phone: r.phone, note: r.note,
+      createdAt: String(r.created_at).slice(0, 10), link: waLink(r.phone, msg), matched: hit ? hit.code : null };
+  });
   const rewardsAll = db.prepare('SELECT * FROM rewards ORDER BY is_demo DESC, cost ASC, id ASC').all();
   const vouchersAll = db.prepare(`SELECT v.*, r.brand, r.item, f.name AS fighter_name FROM vouchers v
     LEFT JOIN rewards r ON r.id = v.reward_id LEFT JOIN fighters f ON f.id = v.fighter_id
@@ -1473,7 +1538,9 @@ function ownerPageHtml(session) {
     const k = partnerKind(p2);
     const suspended = p2.status !== 'approved';
     return `<div class="row"><div><b dir="auto">${escapeHtml(p2.name)}</b><span dir="auto">${escapeHtml(p2.org || '')} · #${p2.code} · ${kindAr[k]}</span></div>` +
-      `<span class="acts"><button class="act" data-act="edit-open">تعديل</button>` +
+      `<span class="acts">` +
+      (p2.phone ? `<a class="act ok" style="text-decoration:none" target="_blank" rel="noopener" href="${waLink(p2.phone, 'أهلاً ' + (p2.name || '') + '، كود الدخول بتاعكم على سفرة خضراء: #' + p2.code + '. ادخل بيه من https://sufragreen.alwaysdata.net') || '#'}">ابعت الكود واتساب</a>` : '') +
+      `<button class="act" data-act="edit-open">تعديل</button>` +
       `<button class="act ${suspended ? 'ok' : 'warn'}" data-act="toggle" data-code="${p2.code}">${suspended ? 'رجّعه' : 'وقفه'}</button></span></div>` +
       `<div class="edit hidden" id="edit-${p2.code}">` +
         `<input class="ed-name" value="${escapeHtml(p2.name)}" placeholder="الاسم">` +
@@ -1583,6 +1650,13 @@ function ownerPageHtml(session) {
    <input name="password" type="password" placeholder="باسورد مبدئي (8 حروف على الأقل)" required>
    <button class="submit" type="submit">ضيف مستخدم</button>
   </form>
+ </div>
+
+ <h2>طلبات استرجاع الكود</h2>
+ <div class="card">${codeRequests.length ? codeRequests.map((r) => `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b>` +
+    `<span dir="auto">${r.kind === 'leader' ? 'جمعية/جامع' : 'مطبخ'} · ${escapeHtml(r.phone)}${r.note ? ' · ' + escapeHtml(r.note) : ''} · ${escapeHtml(r.createdAt)}</span></div>` +
+    `<span class="acts">` + (r.link ? `<a class="act ok" style="text-decoration:none" target="_blank" rel="noopener" href="${r.link}">ابعت الكود${r.matched ? ' #' + escapeHtml(r.matched) : ''}</a>` : '') +
+    `<button class="act" data-act="cr-done" data-id="${r.id}">تم</button></span></div>`).join('') : '<p class="muted">مفيش طلبات مفتوحة.</p>'}
  </div>
 
  <h2>نقاط المكافآت</h2>
@@ -1750,6 +1824,11 @@ function ownerPageHtml(session) {
     if (act === 'rw-delete') {
       post('/api/admin/rewards/' + encodeURIComponent(id) + '/delete', {})
         .then(function (r) { toast(r.status === 200 ? 'اتمسحت' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
+      return;
+    }
+    if (act === 'cr-done') {
+      post('/api/admin/code-requests/' + encodeURIComponent(id) + '/done', {})
+        .then(function (r) { toast(r.status === 200 ? 'اتقفل الطلب' : ((r.body && r.body.error) || 'مش عارف')); if (r.status === 200) setTimeout(function () { location.reload(); }, 500); });
       return;
     }
     if (act === 'vc-void') {
@@ -2375,7 +2454,17 @@ const server = http.createServer(async (req, res) => {
       return res.end(adminAnalyticsHtml());
     }
     if (url.pathname === '/status' || url.pathname === '/status/') return serveStatic(req, res, { pathname: '/status.html' });
-    if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (url.pathname.startsWith('/api/')) {
+      // أي خطأ مش متوقع لازم يرجّع 500 فورًا، مش يسيب الطلب معلّق
+      try {
+        return await api(req, res, url);
+      } catch (e) {
+        console.error('[api]', req.method, url.pathname, e && e.stack ? e.stack.split('\n')[0] : e);
+        if (!res.headersSent) return json(res, e && e.status ? e.status : 500, { error: (e && e.message) || 'Something went wrong on our side.' });
+        try { res.end(); } catch (e2) { /* خلاص */ }
+        return;
+      }
+    }
     if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'That action is not available here. Reload the page and try again.' });
     return serveStatic(req, res, url);
   } catch (err) {

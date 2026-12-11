@@ -443,6 +443,12 @@
       if (anchorEl && anchorEl.parentElement) anchorEl.parentElement.insertBefore(wrap, anchorEl);
       else root.insertBefore(wrap, root.firstChild);
     }
+    // كود ضاع؟ الطلب بيروح لصاحب المنصة، والرد بيرجع على واتساب
+    var lostLink = document.createElement('div');
+    lostLink.className = 'text-[11px] text-stone-500';
+    lostLink.innerHTML = '<button type="button" id="sgLostCode" class="font-extrabold text-[#064e3b] underline cursor-pointer">' +
+      ((typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? 'فقدت كودك؟' : 'Lost your code?') + '</button>';
+    wrap.appendChild(lostLink);
     var regBtn = document.getElementById('sgGateRegister');
     if (regBtn) {
       regBtn.onclick = function () {
@@ -451,6 +457,39 @@
         var r2 = document.getElementById('mainWorkspace');
         if (r2) r2.classList.remove('sg-gate-only');
         renderApp();
+      };
+    }
+    var lostBtn = document.getElementById('sgLostCode');
+    if (lostBtn) {
+      lostBtn.onclick = function () {
+        var ar2 = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+        var box = document.createElement('form');
+        box.id = 'sgLostForm';
+        box.className = 'grid gap-2 pt-2';
+        box.innerHTML =
+          '<input name="name" required placeholder="' + (ar2 ? 'اسم المطبخ زي ما سجلته' : 'Kitchen name as registered') + '" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#fdfbf7] text-sm" />' +
+          '<input name="phone" required inputmode="tel" placeholder="' + (ar2 ? 'رقم واتساب' : 'WhatsApp number') + '" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#fdfbf7] text-sm" />' +
+          '<input name="note" placeholder="' + (ar2 ? 'أي تفاصيل تساعدنا (اختياري)' : 'Anything that helps (optional)') + '" class="w-full px-3 py-2 rounded-xl border border-stone-300 bg-[#fdfbf7] text-sm" />' +
+          '<button type="submit" class="px-3 py-2.5 rounded-xl bg-[#064e3b] text-white text-xs font-extrabold cursor-pointer">' + (ar2 ? 'ابعت الطلب' : 'Send request') + '</button>' +
+          '<div class="text-[11px] text-stone-500">' + (ar2 ? 'هنبعتلك الكود على واتساب على الرقم ده.' : 'We will send the code to this WhatsApp number.') + '</div>';
+        wrap.appendChild(box);
+        box.onsubmit = function (ev) {
+          ev.preventDefault();
+          fetch('/api/code-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+            body: JSON.stringify({ kind: 'fighter', name: box.name.value.trim(), phone: box.phone.value.trim(), note: box.note.value.trim() }) })
+            .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+            .then(function (r) {
+              if (r.status === 201) {
+                box.innerHTML = '<div class="text-[11px] font-bold text-emerald-800">' + (ar2
+                  ? 'وصل الطلب. هنبعتلك الكود على واتساب في أقرب وقت.'
+                  : 'Request received. We will send the code on WhatsApp.') + '</div>';
+              } else {
+                toast((r.body && r.body.error) || (ar2 ? 'مش عارف أبعت الطلب' : 'Could not send the request'));
+              }
+            })
+            .catch(function () { toast(ar2 ? 'مش قادر أوصل للسيرفر' : 'Could not reach the server'); });
+        };
+        lostBtn.style.display = 'none';
       };
     }
     var form = document.getElementById('sgGateForm');
@@ -1092,6 +1131,49 @@
   }
   window.SG_ROLE_CARDS = roleCards;
 
+  // بعد ما الجمعية تبعت الطلب: تقولها بالظبط هيحصل إيه بعد كده وإزاي هيوصلها الكود
+  function applicationNotice() {
+    var nodes = document.querySelectorAll('div.bg-emerald-50');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var t = el.textContent || '';
+      if (!/Submitted|تم إرسال|اتقدم/.test(t)) continue;
+      if (el.getAttribute('data-sg-notice') === '1') continue;
+      var arN = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+      el.innerHTML = arN
+        ? '<div class="font-bold">تم إرسال طلبك ✓</div><div class="mt-1 font-normal">صاحب المنصة بيراجع الطلبات. لو اتقبل، كود الدخول بيوصلك على واتساب على الرقم اللي كتبته، عادةً في خلال يوم. لو محصلش، ارجع للصفحة دي واضغط «فقدت كودك؟».</div>'
+        : '<div class="font-bold">Application sent ✓</div><div class="mt-1 font-normal">The platform owner reviews applications. If yours is approved, the sign-in code comes to your WhatsApp number, usually within a day. If it does not arrive, come back to this page and use "Lost your code?".</div>';
+      el.setAttribute('data-sg-notice', '1');
+    }
+  }
+
+  // «فقدت كودك؟» جنب خانة كود الجمعية كمان
+  function lostCodeBeside() {
+    var input = document.querySelector('input[name="leaderCode"]');
+    if (!input || document.getElementById('sgLostLeader')) return;
+    var ar3 = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    var wrap = document.createElement('div');
+    wrap.id = 'sgLostLeader';
+    wrap.className = 'text-[11px] text-stone-500 mt-1';
+    wrap.innerHTML = '<button type="button" class="font-extrabold text-[#064e3b] underline cursor-pointer">' +
+      (ar3 ? 'فقدت كودك؟' : 'Lost your code?') + '</button>';
+    wrap.firstChild.onclick = function () {
+      var phone = window.prompt(ar3 ? 'اكتب رقم الواتساب اللي نبعت عليه الكود' : 'WhatsApp number to send the code to');
+      if (!phone) return;
+      var name = window.prompt(ar3 ? 'اسم الجمعية أو الجامع زي ما سجلته' : 'Partner name as registered');
+      if (!name) return;
+      fetch('/api/code-requests', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ kind: 'leader', name: name, phone: phone }) })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        .then(function (r) {
+          if (r.status === 201) toast(ar3 ? 'وصل الطلب، هنبعتلك الكود على واتساب' : 'Request received, the code comes on WhatsApp');
+          else toast((r.body && r.body.error) || (ar3 ? 'مش عارف أبعت الطلب' : 'Could not send'));
+        })
+        .catch(function () { toast(ar3 ? 'مش قادر أوصل للسيرفر' : 'Could not reach the server'); });
+    };
+    input.parentElement.appendChild(wrap);
+  }
+
   // طبقة الأكل المتساقط كانت حروف إيموجي، وبتطلع مربع فاضي على أي جهاز ملهوش
   // خط إيموجي. بنرسم ورقة خضراء للطازج ودائرة مشطوبة للبواقي بدالها.
   function shapeSvg(spoiled, size) {
@@ -1296,6 +1378,8 @@
         if (state.fighterSubView === 'donate') { addShelfLifeBox(); addSafetyBox(); addStandingCard(); }
       }
       if (mode === 'fighter') pointsCard();
+      if (mode === 'leader' || mode === 'admin') lostCodeBeside();
+      applicationNotice();
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();
       var r3 = document.getElementById('mainWorkspace');
       if (r3 && !document.getElementById('sgGate')) r3.classList.remove('sg-gate-only');

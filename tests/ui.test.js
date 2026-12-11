@@ -142,6 +142,8 @@ async function uiSuite({ base, adminEmail, adminPassword, shotDir }) {
     ok(state.gate, 'the gate is on screen for a visitor');
     ok(state.gated, 'the rest of the kitchen workspace is hidden behind the gate');
     ok(!/استلام ثابت يومي|اكتب كود الجمعية|شحناتك/.test(state.text), 'kitchen workspace blocks are visible to a visitor');
+    const lost = await page.evaluate(() => !!document.getElementById('sgLostCode'));
+    ok(lost, 'a kitchen that lost its code has a way to ask for it');
     await page.close();
   });
 

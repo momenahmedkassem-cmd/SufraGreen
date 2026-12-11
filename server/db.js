@@ -189,6 +189,19 @@ CREATE TABLE IF NOT EXISTS vouchers (
   status     TEXT NOT NULL DEFAULT 'issued' CHECK (status IN ('issued','void'))
 );
 CREATE INDEX IF NOT EXISTS idx_vouchers_fighter ON vouchers(fighter_id, id);
+
+-- طلبات استرجاع الكود: مطبخ أو جمعية ضيّع كوده، الطلب بيوصل لصاحب المنصة
+CREATE TABLE IF NOT EXISTS code_requests (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind       TEXT NOT NULL CHECK (kind IN ('fighter','leader')),
+  name       TEXT NOT NULL,
+  phone      TEXT NOT NULL,
+  note       TEXT,
+  status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','done')),
+  created_at TEXT NOT NULL,
+  done_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_code_requests_status ON code_requests(status, id);
 `);
 
 // ترقية قاعدة بيانات قديمة: الشحنات بقت ليها دورة حياة (قبول/رفض) وإقرار سلامة غذائية
