@@ -308,6 +308,24 @@ async function seededSuite({ base, dataDir, adminEmail, adminPassword }) {
     eq(twice.status, 400, 'voiding twice is refused');
   });
 
+  await s.check('push notifications can be switched on per device', async () => {
+    const key = await anon.get('/api/push/key');
+    eq(key.status, 200, 'the public VAPID key is served');
+    ok(/^[A-Za-z0-9_-]{80,}$/.test(key.json.key || ''), 'the key looks like a P-256 public key');
+    const anonSub = await anon.post('/api/push/subscribe', { subscription: { endpoint: 'https://example.invalid/x' } });
+    eq(anonSub.status, 401, 'a visitor cannot subscribe');
+    const sub = await fighter.post('/api/push/subscribe', { subscription: { endpoint: 'https://fcm.googleapis.com/fcm/send/test-endpoint-1', keys: { p256dh: 'x', auth: 'y' } } });
+    eq(sub.status, 201, 'a kitchen can subscribe');
+    const pending = await fighter.get('/api/push/pending');
+    eq(pending.status, 200, 'the pending endpoint answers');
+    const anonPending = await anon.get('/api/push/pending');
+    eq(anonPending.status, 401, 'a visitor cannot read the queue');
+    const test = await admin.post('/api/admin/push/test', {});
+    eq(test.status, 200, 'the owner can send a test push');
+    const notOwner = await leader.post('/api/admin/push/test', {});
+    eq(notOwner.status, 403, 'a partner cannot send a test push');
+  });
+
   await s.check('a missing database file does not come up silently as an empty system', async () => {
     const { execFileSync } = require('node:child_process');
     const fsx = require('node:fs');

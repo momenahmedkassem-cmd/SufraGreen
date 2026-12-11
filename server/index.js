@@ -7,7 +7,7 @@ const crypto = require('node:crypto');
 const zlib = require('node:zlib');
 const { db, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx } = require('./db');
 const { seed, seedIfEmpty, ensureMasterAdmin, displayDate, hashPassword, syncAdminPassword, MASTER_EMAIL, MASTER_CODE, PLACEHOLDER_PASS } = require('./seed');
-const { databaseRecreated, clearRecreatedMark } = require('./db');
+const { databaseRecreated, clearRecreatedMark, vapidKeys, pushNotify, setting, setSetting } = require('./db');
 
 const PORT = Number(process.env.PORT || 3000);
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -924,6 +924,50 @@ async function api(req, res, url) {
     });
     const updated = db.prepare(`${DONATION_SELECT} WHERE d.id = ?`).get(id);
     return json(res, 200, { ok: true, donation: donationOut(updated), metrics: metrics() });
+  }
+
+  /* ---------- إشعارات الويب ---------- */
+  if (method === 'GET' && parts[0] === 'push' && parts[1] === 'key') {
+    return json(res, 200, { ok: true, key: vapidKeys().publicKey });
+  }
+
+  if (method === 'POST' && parts[0] === 'push' && parts[1] === 'subscribe') {
+    need(!!session, 'Sign in first.', 401);
+    const body = await readBody(req, 16 * 1024);
+    const sub = body && body.subscription;
+    need(!!sub && typeof sub.endpoint === 'string' && sub.endpoint.length > 10, 'That subscription is not valid.');
+    const kind = session.role === 'fighter' ? 'fighter' : 'leader';
+    const ownerId = session.ref_id;
+    db.prepare(`INSERT INTO push_subscriptions (owner_kind, owner_id, endpoint, p256dh, auth, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(endpoint) DO UPDATE SET owner_kind = excluded.owner_kind, owner_id = excluded.owner_id, failures = 0`)
+      .run(kind, String(ownerId), sub.endpoint, (sub.keys && sub.keys.p256dh) || null, (sub.keys && sub.keys.auth) || null, new Date().toISOString());
+    audit(session.role + ':' + ownerId, 'push.subscribed', 'push', null);
+    return json(res, 201, { ok: true });
+  }
+
+  if (method === 'POST' && parts[0] === 'push' && parts[1] === 'unsubscribe') {
+    need(!!session, 'Sign in first.', 401);
+    const body = await readBody(req, 8 * 1024);
+    if (body && body.endpoint) db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(String(body.endpoint));
+    return json(res, 200, { ok: true });
+  }
+
+  // الـ service worker بيسأل هنا لما يوصله إشعار
+  if (method === 'GET' && parts[0] === 'push' && parts[1] === 'pending') {
+    need(!!session, 'Sign in first.', 401);
+    const kind = session.role === 'fighter' ? 'fighter' : 'leader';
+    const row = db.prepare('SELECT * FROM push_outbox WHERE owner_kind = ? AND owner_id = ? AND seen_at IS NULL ORDER BY id ASC LIMIT 1')
+      .get(kind, String(session.ref_id));
+    if (row) db.prepare('UPDATE push_outbox SET seen_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+    return json(res, 200, { ok: true, item: row ? { title: row.title, body: row.body, link: row.link } : null });
+  }
+
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'push' && parts[2] === 'test') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    pushNotify('owner', 'owner', 'تجربة إشعار', 'لو شفت الرسالة دي على الموبايل، الإشعارات شغالة.', '/owner');
+    return json(res, 200, { ok: true, subscriptions: db.prepare("SELECT COUNT(*) c FROM push_subscriptions WHERE owner_kind = 'owner'").get().c });
   }
 
   // طلب استرجاع الكود — من غير جلسة، ومحدود بالمعدل زي أي مدخل تاني

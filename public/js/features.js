@@ -1321,6 +1321,62 @@
     icons();
   }
 
+  // شريط صغير جوه الصفحة بدل الزحمة في الشريط العلوي
+  function pushStrip(root) {
+    if (!state.sessionRole || !root) return;
+    if (document.getElementById('sgPushStrip')) return;
+    if (window.Notification && Notification.permission === 'granted') return;
+    var ar = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    var strip = document.createElement('div');
+    strip.id = 'sgPushStrip';
+    strip.className = 'bg-[#ecfdf5] border border-[#a7f3d0] rounded-2xl px-4 py-3 flex items-center justify-between gap-3 flex-wrap';
+    strip.innerHTML = '<div class="text-[11px] font-bold text-[#065f46]">' + (ar ? 'فعّل إشعارات الموبايل عشان تعرف بالشحنة الجديدة أول ما تيجي.' : 'Turn on phone alerts so you hear about a new shipment right away.') + '</div>' +
+      '<button type="button" id="sgPushBtn" class="px-3 py-1.5 rounded-lg bg-[#064e3b] text-white text-[11px] font-extrabold cursor-pointer">' + (ar ? 'تفعيل' : 'Enable') + '</button>';
+    root.insertBefore(strip, root.firstChild);
+    var btn = document.getElementById('sgPushBtn');
+    btn.onclick = function () { enablePush(ar); };
+  }
+
+  // ---------- إشعارات الويب على الموبايل ----------
+  function enablePush(ar) {
+    var ua = navigator.userAgent || '';
+    var isIOS = /iPad|iPhone|iPod/.test(ua);
+    var standalone = window.navigator.standalone === true || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      toast(ar ? (isIOS && !standalone
+        ? 'على الآيفون: ضيف الموقع للشاشة الرئيسية الأول (مشاركة ← إضافة إلى الشاشة الرئيسية)، وبعدين افتحه من الأيقونة وفعّل الإشعارات.'
+        : 'المتصفح ده مش بيدعم الإشعارات. هتفضل تشوفها جوه الموقع.')
+        : (isIOS && !standalone ? 'On iPhone: add the site to your home screen first, then open it from there and enable alerts.' : 'This browser cannot show alerts. The in-app badge still works.'));
+      return;
+    }
+    navigator.serviceWorker.register('/sw.js').then(function (reg) {
+      return Notification.requestPermission().then(function (perm) {
+        if (perm !== 'granted') {
+          toast(ar ? 'من غير إذن الإشعارات مش هنقدر نبعتلك حاجة.' : 'Without permission we cannot send alerts.');
+          return null;
+        }
+        return fetch('/api/push/key', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) {
+          var raw = j.key.replace(/-/g, '+').replace(/_/g, '/');
+          var pad = raw.length % 4 ? '='.repeat(4 - (raw.length % 4)) : '';
+          var bin = atob(raw + pad);
+          var arr = new Uint8Array(bin.length);
+          for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          return reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr });
+        });
+      });
+    }).then(function (sub) {
+      if (!sub) return;
+      return fetch('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ subscription: sub.toJSON ? sub.toJSON() : sub }) })
+        .then(function (r) { return r.json().then(function (j) { return { status: r.status, body: j }; }); })
+        .then(function (r) {
+          if (r.status === 201) { toast(ar ? 'الإشعارات اتفعّلت على الجهاز ده.' : 'Alerts are on for this device.'); var st = document.getElementById('sgPushStrip'); if (st) st.remove(); }
+          else toast((r.body && r.body.error) || (ar ? 'مش عارف أفعّل الإشعارات' : 'Could not enable alerts'));
+        });
+    }).catch(function () { toast(ar ? 'مش قادر أفعّل الإشعارات على المتصفح ده.' : 'Could not enable alerts in this browser.'); });
+  }
+  window.SG_ENABLE_PUSH = enablePush;
+
   function panel() {
     var p = document.getElementById('sgNotifPanel');
     if (!p) {
@@ -1378,6 +1434,7 @@
         if (state.fighterSubView === 'donate') { addShelfLifeBox(); addSafetyBox(); addStandingCard(); }
       }
       if (mode === 'fighter') pointsCard();
+      pushStrip(root);
       if (mode === 'leader' || mode === 'admin') lostCodeBeside();
       applicationNotice();
       if (mode === 'fighter' && state.sgNeedsGate) kitchenGate();

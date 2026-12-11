@@ -241,6 +241,36 @@ CREATE TABLE IF NOT EXISTS code_requests (
   done_at    TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_code_requests_status ON code_requests(status, id);
+
+-- إشعارات الويب: مفاتيح VAPID بتتولد مرة واحدة، والأجهزة المشتركة بتتسجل هنا
+CREATE TABLE IF NOT EXISTS settings (
+  key        TEXT PRIMARY KEY,
+  value      TEXT,
+  updated_at TEXT
+);
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_kind TEXT NOT NULL CHECK (owner_kind IN ('fighter','leader','owner')),
+  owner_id   TEXT NOT NULL,
+  endpoint   TEXT NOT NULL UNIQUE,
+  p256dh     TEXT,
+  auth       TEXT,
+  created_at TEXT NOT NULL,
+  last_ok_at TEXT,
+  failures   INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_push_owner ON push_subscriptions(owner_kind, owner_id);
+CREATE TABLE IF NOT EXISTS push_outbox (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  owner_kind TEXT NOT NULL,
+  owner_id   TEXT NOT NULL,
+  title      TEXT NOT NULL,
+  body       TEXT,
+  link       TEXT,
+  created_at TEXT NOT NULL,
+  seen_at    TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_outbox_owner ON push_outbox(owner_kind, owner_id, id);
 `);
 
 // ترقية قاعدة بيانات قديمة: الشحنات بقت ليها دورة حياة (قبول/رفض) وإقرار سلامة غذائية
@@ -403,10 +433,61 @@ function uniqueCode() {
   throw new Error('تعذّر توليد كود فريد');
 }
 
+const push = require('./push');
+
+function setting(key, fallback) {
+  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key);
+  return row && row.value != null ? row.value : fallback;
+}
+function setSetting(key, value) {
+  db.prepare('INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at')
+    .run(key, String(value), new Date().toISOString());
+}
+// مفاتيح VAPID بتتولد مرة واحدة وبتفضل ثابتة بعد كده
+function vapidKeys() {
+  let pub = setting('vapid_public', null);
+  let priv = setting('vapid_private', null);
+  if (!pub || !priv) {
+    const k = push.generateVapidKeys();
+    setSetting('vapid_public', k.publicKey);
+    setSetting('vapid_private', k.privateKey);
+    pub = k.publicKey; priv = k.privateKey;
+  }
+  return { publicKey: pub, privateKey: priv };
+}
+
+// بيسجّل الإشعار في صندوق الجهة، وبيبعت Web Push لكل أجهزتها المشتركة
+function pushNotify(kind, refId, title, body, link) {
+  if (!kind || refId == null) return;
+  try {
+    db.prepare('INSERT INTO push_outbox (owner_kind, owner_id, title, body, link, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(kind, String(refId), title, body || null, link || null, new Date().toISOString());
+  } catch (e) { return; }
+  let subs = [];
+  try { subs = db.prepare('SELECT * FROM push_subscriptions WHERE owner_kind = ? AND owner_id = ?').all(kind, String(refId)); } catch (e) { return; }
+  if (!subs.length) return;
+  let keys;
+  try { keys = vapidKeys(); } catch (e) { return; }
+  for (const sub of subs) {
+    push.sendPush({ endpoint: sub.endpoint }, keys, { ttl: 3600 })
+      .then((r) => {
+        if (r.ok) db.prepare('UPDATE push_subscriptions SET last_ok_at = ?, failures = 0 WHERE id = ?').run(new Date().toISOString(), sub.id);
+        else if (r.status === 404 || r.status === 410) db.prepare('DELETE FROM push_subscriptions WHERE id = ?').run(sub.id);
+        else db.prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').run(sub.id);
+      })
+      .catch(() => { try { db.prepare('UPDATE push_subscriptions SET failures = failures + 1 WHERE id = ?').run(sub.id); } catch (e) {} });
+  }
+}
+
 function notify(audience, refId, kind, title, body, donationId) {
   db.prepare(`INSERT INTO notifications (audience, ref_id, kind, title, body, donation_id, created_at)
               VALUES (?, ?, ?, ?, ?, ?, ?)`)
     .run(audience, refId || null, kind, title, body || null, donationId || null, new Date().toISOString());
+  // نفس الإشعار بيطلع على الموبايل كمان لو الجهاز مفعّل الإشعارات
+  try {
+    if (audience === 'fighter' || audience === 'leader') pushNotify(audience, refId, title, body, null);
+    else if (audience === 'admin') pushNotify('owner', 'owner', title, body, null);
+  } catch (e) { /* الإشعار الداخلي أهم — منكسرش العملية عشانه */ }
 }
 
 // إعدادات النقاط: صف واحد بس. والأمثلة الخمسة اللي بيشوفها صاحب المنصة ويعدّلها.
@@ -432,4 +513,4 @@ function notify(audience, refId, kind, title, body, donationId) {
 const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
-module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx, databaseRecreated, clearRecreatedMark };
+module.exports = { db, DB_FILE, DATA_DIR, UPLOAD_DIR, audit, notify, nextId, uniqueCode, tx, databaseRecreated, clearRecreatedMark, setting, setSetting, vapidKeys, pushNotify };
