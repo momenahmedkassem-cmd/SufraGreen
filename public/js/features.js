@@ -1687,6 +1687,11 @@
         var cheapest = realRewards.length ? Math.min.apply(null, realRewards.map(function (w) { return Number(w.cost) || 0; })) : null;
         var short = (cheapest !== null && Number(p.balance || 0) < cheapest) ? (cheapest - Number(p.balance || 0)) : null;
         html += '<div class="text-[11px] font-bold text-stone-700 pt-2">' + (ar ? 'مكافآت' : 'Rewards') + '</div>';
+        if (rewards.some(function (w) { return w.isDemo; })) {
+          html += '<div class="text-[11px] text-stone-500">' + (ar
+            ? 'اللي جنبه «مثال» ده شكل المكافأة بس — مش مكافأة حقيقية ومش بتتصرف.'
+            : 'The ones marked "example" only show the shape of a reward — they are not real and cannot be redeemed.') + '</div>';
+        }
         if (short) {
           html += '<div class="text-[11px] text-stone-500">' + (ar
             ? 'فاضل ' + short + ' نقطة على أرخص مكافأة.'
@@ -1697,10 +1702,9 @@
           var demo = w.isDemo;
           return '<div class="flex items-center justify-between gap-2 border border-stone-200 rounded-xl px-3 py-2">' +
             '<div><div class="text-[11px] font-extrabold text-stone-800">' + w.brand + '</div>' +
-            '<div class="text-[10px] text-stone-500">' + w.item + ' · ' + w.cost + (ar ? ' نقطة' : ' pts') + '</div>' +
-            (demo ? '<div class="text-[10px] font-bold text-amber-700">' + (ar ? 'مثال — مش شريك حقيقي' : 'Example — not a real partner') + '</div>' : '') + '</div>' +
+            '<div class="text-[10px] text-stone-500">' + w.item + ' · ' + w.cost + (ar ? ' نقطة' : ' pts') + '</div></div>' +
             (demo
-              ? '<span class="text-[10px] text-stone-400">' + (ar ? 'مقفول' : 'locked') + '</span>'
+              ? '<span class="text-[10px] font-bold text-amber-700">' + (ar ? 'مثال' : 'Example') + '</span>'
               : '<button type="button" class="sg-redeem px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold cursor-pointer ' +
                 (affordable ? 'bg-[#064e3b] text-white' : 'bg-stone-100 text-stone-400') + '" data-id="' + w.id + '"' +
                 (affordable ? '' : ' disabled') + '>' + (ar ? 'اصرف' : 'Redeem') + '</button>') +
