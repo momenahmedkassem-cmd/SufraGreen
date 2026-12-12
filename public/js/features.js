@@ -20,13 +20,19 @@
     FIGHTER_CATEGORIES.catering = { id: 'catering', label: 'Catering', singular: 'Catering', icon: 'utensils-crossed', badgeBg: 'bg-orange-100 text-orange-900' };
   } catch (e) {}
 
-  // شبكة أمان: أي نوع مطبخ ييجي من السيرفر ومش في الكاتالوج بيتضاف بدل ما الشاشة تقع
+  // شبكة أمان: أي نوع مطبخ ييجي من السيرفر ومش في الكاتالوج بيتضاف بدل ما الشاشة تقع.
+  // الاسم بيتكتب من الكود نفسه، مش "Kitchens"، عشان كل نوع يبان باسمه.
   function ensureCategory(id) {
     if (!id || FIGHTER_CATEGORIES[id]) return;
-    FIGHTER_CATEGORIES[id] = { id: id, label: 'Kitchens', singular: 'Kitchen', icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' };
+    var pretty = String(id).replace(/[_-]+/g, ' ').replace(/\b[a-z]/g, function (c) { return c.toUpperCase(); });
+    FIGHTER_CATEGORIES[id] = { id: id, label: pretty, singular: pretty, icon: 'utensils', badgeBg: 'bg-orange-100 text-orange-900' };
   }
   try {
-    (state.fighters || []).forEach(function (f) { ensureCategory(f && f.category); });
+    (state.fighters || []).forEach(function (f) {
+      // النوع القديم 'home' اتشال من النظام؛ أي مطبخ لسه مسجل بيه بيظهر مطبخ عادي
+      if (f && f.category === 'home') f.category = 'kitchen';
+      ensureCategory(f && f.category);
+    });
   } catch (e) {}
   window.SG_ENSURE_CATEGORY = ensureCategory;
 
@@ -468,9 +474,18 @@
       regBtn.onclick = function () {
         state.sgNeedsGate = false;
         state.fighterSubView = 'register';
+        // البوابة نفسها لازم تتشال، وإلا بتفضل فوق والفورم بيتولد تحتها بعيد عن الشاشة
+        var gEl = document.getElementById('sgGate');
+        if (gEl && gEl.parentElement) gEl.parentElement.removeChild(gEl);
         var r2 = document.getElementById('mainWorkspace');
         if (r2) r2.classList.remove('sg-gate-only');
         renderApp();
+        var kForm = document.querySelector('form[onsubmit*="createFighter"]');
+        if (kForm) {
+          kForm.scrollIntoView({ block: 'start' });
+          var kFirst = kForm.querySelector('input, select, textarea');
+          if (kFirst && kFirst.focus) { try { kFirst.focus({ preventScroll: true }); } catch (e) {} }
+        }
       };
     }
     var lostBtn = document.getElementById('sgLostCode');
@@ -1364,31 +1379,54 @@
   // إيميل اختياري في فورم تسجيل المطبخ وفورم انضمام الجمعية — قناة تانية للتنبيهات
   function emailFields(root) {
     if (!root) return;
+    var isAr = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    var emailLabel = isAr ? 'إيميل للتنبيهات (اختياري)' : 'Email for alerts (optional)';
+    var emailHint = isAr ? 'إيميلك (اختياري)' : 'Your email (optional)';
     var kitchenForm = root.querySelector('form[onsubmit*="createFighter"]');
     if (kitchenForm && !document.getElementById('sgKitchenEmail')) {
+      var klab = document.createElement('label');
+      klab.setAttribute('for', 'sgKitchenEmail');
+      klab.id = 'sgKitchenEmailLabel';
+      klab.className = 'block text-[11px] font-extrabold text-stone-600 pt-1';
+      klab.textContent = emailLabel;
       var ki = document.createElement('input');
       ki.id = 'sgKitchenEmail';
       ki.type = 'email';
       ki.inputMode = 'email';
       ki.autocomplete = 'email';
-      ki.placeholder = 'إيميلك (اختياري)';
+      ki.placeholder = emailHint;
       ki.className = 'w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white';
       var kbtn = kitchenForm.querySelector('button[type=submit]') || kitchenForm.lastElementChild;
-      if (kbtn && kbtn.parentElement) kbtn.parentElement.insertBefore(ki, kbtn);
-      else kitchenForm.appendChild(ki);
+      if (kbtn && kbtn.parentElement) {
+        kbtn.parentElement.insertBefore(klab, kbtn);
+        kbtn.parentElement.insertBefore(ki, kbtn);
+      } else {
+        kitchenForm.appendChild(klab);
+        kitchenForm.appendChild(ki);
+      }
     }
     var appForm = root.querySelector('form[onsubmit*="submitLeaderApp"]');
     if (appForm && !document.getElementById('sgLeaderEmail')) {
+      var alab = document.createElement('label');
+      alab.setAttribute('for', 'sgLeaderEmail');
+      alab.id = 'sgLeaderEmailLabel';
+      alab.className = 'block text-[11px] font-extrabold text-stone-600 pt-1';
+      alab.textContent = emailLabel;
       var ai = document.createElement('input');
       ai.id = 'sgLeaderEmail';
       ai.type = 'email';
       ai.inputMode = 'email';
       ai.autocomplete = 'email';
-      ai.placeholder = 'إيميلك (اختياري)';
+      ai.placeholder = emailHint;
       ai.className = 'w-full px-3 py-2.5 rounded-xl border border-stone-300 text-sm bg-white';
       var abtn = appForm.querySelector('button[type=submit]') || appForm.lastElementChild;
-      if (abtn && abtn.parentElement) abtn.parentElement.insertBefore(ai, abtn);
-      else appForm.appendChild(ai);
+      if (abtn && abtn.parentElement) {
+        abtn.parentElement.insertBefore(alab, abtn);
+        abtn.parentElement.insertBefore(ai, abtn);
+      } else {
+        appForm.appendChild(alab);
+        appForm.appendChild(ai);
+      }
     }
   }
 

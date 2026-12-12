@@ -245,7 +245,7 @@
     'Tomorrow 7–9 AM': 'بكرة ٧–٩ ص', 'Tomorrow 12–2 PM': 'بكرة ١٢–٢ م',
 
     /* ---------- فئات المطابخ والجمعيات ---------- */
-    'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين',
+    'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين', 'Kitchens': 'مطابخ', 'Homes': 'بيوت',
     'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم',
     'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع', 'Collector': 'جامع', 'Kitchen': 'مطبخ', 'Bakery': 'مخبز', 'Hotel': 'فندق',
     'Meals + Compost': 'وجبات + بواقي', 'Organic Compost': 'بواقي',
@@ -361,7 +361,7 @@
     [/^Verified Leader \(#(\d+)\)$/, 'جمعية موثقة (#$1)'],
     [/^🚚 Accepted · (.+?) • #(.+)$/, function (full, when, id) { return '🚚 مقبول · ' + translateText(when) + ' • #' + id; }],
     [/^(Bakeries|Hotels|Restaurants|Catering) • ([A-Za-z][A-Za-z ]{1,20})$/, function (full, cat, rest) {
-      var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين' };
+      var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين', 'Kitchens': 'مطابخ' };
       return (m[cat] || cat) + ' • ' + rest;
     }],
     [/^Master Admin • #(\d+)$/, 'أدمن • #$1'],
