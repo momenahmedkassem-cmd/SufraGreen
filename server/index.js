@@ -1803,7 +1803,8 @@ function ownerPageHtml(session) {
       ? 'أهلاً ' + hit.name + '، كود الدخول بتاعكم على سفرة خضراء: #' + hit.code + '. ادخل بيه من https://sufragreen.alwaysdata.net'
       : 'أهلاً ' + r.name + '، بخصوص كود الدخول على سفرة خضراء: ';
     return { id: r.id, kind: r.kind, name: r.name, phone: r.phone, note: r.note,
-      createdAt: String(r.created_at).slice(0, 10), link: waLink(r.phone, msg), matched: hit ? hit.code : null };
+      createdAt: String(r.created_at).slice(0, 10), link: waLink(r.phone, msg),
+      matched: hit ? hit.code : null, matchedName: hit ? hit.name : null };
   });
   // الشحنات اللي محتاجة تصرّف: الواقفة الأول، وبعدها آخر اللي اتسجل
   const ownerShipments = db.prepare(`${DONATION_SELECT} ORDER BY
@@ -2023,8 +2024,12 @@ function ownerPageHtml(session) {
 
  <h2>طلبات استرجاع الكود</h2>
  <div class="card">${codeRequests.length ? codeRequests.map((r) => `<div class="row"><div><b dir="auto">${escapeHtml(r.name)}</b>` +
-    `<span dir="auto">${r.kind === 'leader' ? 'جمعية/جامع' : 'مطبخ'} · ${escapeHtml(r.phone)}${r.note ? ' · ' + escapeHtml(r.note) : ''} · ${escapeHtml(r.createdAt)}</span></div>` +
-    `<span class="acts">` + (r.link ? `<a class="act ok" style="text-decoration:none" target="_blank" rel="noopener" href="${r.link}">ابعت الكود${r.matched ? ' #' + escapeHtml(r.matched) : ''}</a>` : '') +
+    `<span dir="auto">${r.kind === 'leader' ? 'جمعية/جامع' : 'مطبخ'} · ${escapeHtml(r.phone)}${r.note ? ' · ' + escapeHtml(r.note) : ''} · ${escapeHtml(r.createdAt)}</span>` +
+    (r.matched
+      ? `<span dir="auto" style="color:#065f46">✓ لقيناه: ${escapeHtml(r.matchedName || '')} · كود #${escapeHtml(r.matched)}</span>`
+      : `<span dir="auto" style="color:#92400e">مفيش مطابقة بالاسم أو الرقم — ارد عليه واسأله عن اسم المطبخ زي ما سجله ورقم الواتساب اللي سجل بيه.</span>`) +
+    `</div>` +
+    `<span class="acts">` + (r.link ? `<a class="act ${r.matched ? 'ok' : 'warn'}" style="text-decoration:none" target="_blank" rel="noopener" href="${r.link}">${r.matched ? 'ابعت الكود #' + escapeHtml(r.matched) : 'رد واسأل'}</a>` : '') +
     `<button class="act" data-act="cr-done" data-id="${r.id}">تم</button></span></div>`).join('') : '<p class="muted">مفيش طلبات مفتوحة.</p>'}
  </div>
 
