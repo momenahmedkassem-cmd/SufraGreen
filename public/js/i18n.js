@@ -408,6 +408,8 @@
     [/^Pickup Requests \((\d+)\)$/, 'طلبات الاستلام ($1)'],
     // "Reviewed by أدمن" — الدور بيتبدّل قبل الترجمة فالنص بيبقى مختلط
     [/^Reviewed by (.+)$/, 'بيراجعه $1'],
+    // "Change the أدمن password and sign out every other device." — الدور بيتبدّل قبل الترجمة
+    [/^Change the (.+?) password and sign out every other device\.$/, 'غيّر كلمة سر $1 واقفل أي جهاز تاني.'],
     // سطر نوع المطبخ في الكارت لما المنطقة فاضية: "Restaurants •"
     [/^(Bakeries|Hotels|Restaurants|Catering|Kitchens) •$/, function (full, cat) {
       var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين', 'Kitchens': 'مطابخ' };

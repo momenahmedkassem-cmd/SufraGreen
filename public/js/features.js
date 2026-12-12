@@ -586,6 +586,11 @@
     else if (actor.indexOf('leader:') === 0) actor = 'partner';
     else if (actor.indexOf('admin:') === 0) actor = 'admin';
     else if (actor.indexOf('schedule:') === 0) actor = 'schedule';
+    // أسماء الأدوار في سجل النشاط بالعربي، وإلا "seed" و"system" بيظهروا إنجليزي
+    if (isAr()) {
+      actor = { kitchen: 'مطبخ', partner: 'جمعية', admin: 'أدمن', schedule: 'الجدول',
+        system: 'النظام', seed: 'بيانات تجريبية', owner: 'صاحب المنصة', public: 'زائر' }[actor] || actor;
+    }
     return { actor: actor, label: label, when: e.created_at, entity: e.entity_id };
   }
 
