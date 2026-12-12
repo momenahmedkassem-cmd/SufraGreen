@@ -1216,6 +1216,28 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)) });
   }
 
+  // صاحب المنصة يضيف مطبخ بنفسه — للمطابخ اللي بتكلمه على واتساب ومش هتسجل لوحدها.
+  // المطبخ بيتضاف معتمد، والكود بيرجع في الرد عشان يبعتهوله.
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'fighters' && parts.length === 2) {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const body = await readBody(req, 8 * 1024);
+    const name = str(body.name, 120);
+    need(!!name, 'اسم المطبخ مطلوب.', 400);
+    const kind = FIGHTER_KINDS.includes(body.kind) ? body.kind : 'kitchen';
+    const emailRaw = String(body.email == null ? '' : body.email).trim();
+    const email = cleanEmail(emailRaw);
+    need(!emailRaw || !!email, 'الإيميل شكله مش صح.', 400);
+    const id = nextId('fighters', 'F-', 101);
+    const code = uniqueCode();
+    db.prepare(`INSERT INTO fighters (id, code, category, kind, name, neighborhood, address, map_url, total_kg, created_at, status, email)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'approved', ?)`)
+      .run(id, code, kind, kind, name, str(body.neighborhood, 80) || null, str(body.address, 200) || null,
+        str(body.mapUrl, 500) || null, new Date().toISOString(), email);
+    audit('owner:' + session.ref_id, 'fighter.added_by_owner', 'fighter', id);
+    return json(res, 201, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(id)), code });
+  }
+
   // تعديل بيانات مطبخ — صاحب المنصة بس. الكود والحالة والأرقام مبتتغيرش من هنا.
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'fighters' && parts[3] === 'update') {
     need(!!session, 'Sign in first.', 401);
@@ -1949,6 +1971,17 @@ function ownerPageHtml(session) {
  </div>` : ''}
 
  <h2>المطابخ</h2>
+ <div class="card">
+  <form id="addKitchen" style="padding:12px 0 6px">
+   <div class="note" style="padding:0 0 4px">مطبخ كلّمك ومش هيسجل لوحده؟ ضيفه من هنا وهيدخل معتمد على طول، والكود بيظهرلك عشان تبعتهوله.</div>
+   <input name="name" required placeholder="اسم المطبخ" dir="auto">
+   <select name="kind">${FIGHTER_KINDS.map((x) => `<option value="${x}">${FIGHTER_KIND_AR[x]}</option>`).join('')}</select>
+   <input name="neighborhood" placeholder="المنطقة" dir="auto">
+   <input name="address" placeholder="العنوان" dir="auto">
+   <input name="email" type="email" inputmode="email" placeholder="الإيميل (اختياري)" dir="auto">
+   <button type="submit" class="submit">ضيف المطبخ</button>
+  </form>
+ </div>
  <div class="card">${kitchenRows}</div>
 
  <h2>المستخدمين</h2>
@@ -2059,6 +2092,17 @@ function ownerPageHtml(session) {
       if (r.status >= 200 && r.status < 300) { toast('تم'); setTimeout(function () { location.reload(); }, 500); }
       else { btn.disabled = false; toast((r.body && r.body.error) || 'مش عارف أعمل كده دلوقتي.'); }
     }).catch(function () { btn.disabled = false; toast('مش قادر أوصل للسيرفر.'); });
+  });
+  var addK = document.getElementById('addKitchen');
+  if (addK) addK.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    post('/api/admin/fighters', { name: f.name.value.trim(), kind: f.kind.value, neighborhood: f.neighborhood.value.trim(),
+      address: f.address.value.trim(), email: f.email.value.trim() })
+      .then(function (r) {
+        if (r.status === 201) { toast('اتضاف · كوده #' + r.body.code); setTimeout(function () { location.reload(); }, 900); }
+        else toast((r.body && r.body.error) || 'مش عارف أضيف المطبخ');
+      });
   });
   document.getElementById('addPartner').addEventListener('submit', function (e) {
     e.preventDefault();
