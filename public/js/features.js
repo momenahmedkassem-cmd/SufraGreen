@@ -1445,6 +1445,40 @@
     }
   }
 
+  // بيانات المطبخ: العنوان والإيميل — المطبخ بيصححهم بنفسه بدل ما يستنى صاحب المنصة
+  function kitchenProfileCard(root) {
+    if (!root || state.sessionRole !== 'fighter') return;
+    if (document.getElementById('sgProfileCard')) return;
+    var f = me();
+    if (!f || f.isPlaceholder) return;
+    var ar = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    var box = document.createElement('div');
+    box.id = 'sgProfileCard';
+    box.className = 'bg-white p-4 rounded-2xl border border-stone-200 space-y-2';
+    box.innerHTML = '<h3 class="text-sm font-extrabold text-stone-900">' + (ar ? 'بيانات مطبخي' : 'My kitchen details') + '</h3>' +
+      '<p class="text-[11px] text-stone-500">' + (ar ? 'لو العنوان اتغير أو الإيميل غلط، صححه هنا. الاسم والكود بيتظبطوا من صاحب المنصة.'
+        : 'If your address changed or the email is wrong, fix it here. Name and code are changed by the operator.') + '</p>' +
+      '<input id="sgProfArea" dir="auto" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-[#fdfbf7]" placeholder="' + (ar ? 'المنطقة' : 'Area') + '">' +
+      '<input id="sgProfAddress" dir="auto" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-[#fdfbf7]" placeholder="' + (ar ? 'العنوان' : 'Address') + '">' +
+      '<input id="sgProfEmail" dir="auto" type="email" inputmode="email" class="w-full px-3 py-2 rounded-xl border border-stone-300 text-sm bg-[#fdfbf7]" placeholder="' + (ar ? 'الإيميل (اختياري)' : 'Email (optional)') + '">' +
+      '<button type="button" id="sgProfSave" class="w-full py-2.5 rounded-xl bg-[#064e3b] text-white text-xs font-extrabold cursor-pointer">' + (ar ? 'احفظ البيانات' : 'Save details') + '</button>';
+    var first = root.firstChild;
+    if (first && first.nextSibling) root.insertBefore(box, first.nextSibling);
+    else root.appendChild(box);
+    var areaEl = box.querySelector('#sgProfArea');
+    var addrEl = box.querySelector('#sgProfAddress');
+    var mailEl = box.querySelector('#sgProfEmail');
+    if (areaEl) areaEl.value = f.neighborhood || '';
+    if (addrEl) addrEl.value = f.address || '';
+    if (mailEl) mailEl.value = f.email || '';
+    box.querySelector('#sgProfSave').onclick = function () {
+      SG.api.post('/fighter/profile', { neighborhood: areaEl.value.trim(), address: addrEl.value.trim(), email: mailEl.value.trim() })
+        .then(function () { return SG.refresh(); })
+        .then(function () { toast(ar ? 'بيانات المطبخ اتحفظت.' : 'Kitchen details saved.'); })
+        .catch(function (e) { toast(e.message); });
+    };
+  }
+
   function pushStrip(root) {
     if (!state.sessionRole || !root) return;
     if (document.getElementById('sgPushStrip')) return;
@@ -1558,6 +1592,7 @@
       }
       if (mode === 'fighter') pointsCard();
       if (mode === 'fighter') pendingKitchenStrip(root);
+      if (mode === 'fighter') kitchenProfileCard(root);
       emailFields(root);
       pushStrip(root);
       hideDemoReset();

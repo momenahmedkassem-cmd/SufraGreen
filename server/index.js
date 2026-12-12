@@ -580,7 +580,10 @@ function fightersOut(session) {
   const reveal = revealCodesFor(session);
   return db.prepare('SELECT * FROM fighters ORDER BY created_at ASC').all().map((f) => {
     const o = fighterOut(f);
-    if (!reveal && !(session && session.role === 'fighter' && session.ref_id === f.id)) o.code = maskCode(o.code);
+    const mine = session && session.role === 'fighter' && session.ref_id === f.id;
+    if (!reveal && !mine) o.code = maskCode(o.code);
+    // الإيميل بيظهر للمطبخ نفسه بس، مش للزوار
+    if (mine) o.email = f.email || '';
     return o;
   });
 }
@@ -882,6 +885,24 @@ async function api(req, res, url) {
       '\nالإيميل: ' + (f.email || 'مش مكتوب') +
       '\n\nوافق عليه من: https://sufragreen.alwaysdata.net/owner');
     return json(res, 201, { ok: true, fighter: fighterOut(f), ...bootstrapPayload({ role: 'fighter', ref_id: id }) });
+  }
+
+  // المطبخ يعدّل بياناته هو (العنوان والمنطقة والإيميل) — من غير ما يستنى صاحب المنصة.
+  // الاسم والكود والنوع مش من هنا.
+  if (method === 'POST' && p === 'fighter/profile') {
+    need(!!session && session.role === 'fighter', 'Sign in with your kitchen code first.', 403);
+    const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(session.ref_id);
+    need(!!f, 'That kitchen is gone.', 404);
+    const body = await readBody(req, 8 * 1024);
+    const emailRaw = String(body.email == null ? '' : body.email).trim();
+    const email = cleanEmail(emailRaw);
+    need(!emailRaw || !!email, 'الإيميل شكله مش صح.', 400);
+    const address = str(body.address, 200) || null;
+    db.prepare('UPDATE fighters SET neighborhood = ?, address = ?, email = ? WHERE id = ?')
+      .run(str(body.neighborhood, 80) || null, address, email, f.id);
+    audit('fighter:' + f.id, 'fighter.self_updated', 'fighter', f.id);
+    return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)),
+      ...bootstrapPayload({ role: 'fighter', ref_id: f.id }) });
   }
 
   if (method === 'POST' && p === 'leader-requests') {
