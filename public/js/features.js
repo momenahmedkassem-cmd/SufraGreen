@@ -1379,9 +1379,13 @@
     var box = document.createElement('div');
     box.id = 'sgPendingKitchen';
     box.className = 'bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 space-y-1';
-    box.innerHTML = '<h3 class="text-sm font-extrabold text-amber-900">حسابك مستني موافقة صاحب المنصة</h3>' +
-      '<p class="text-[11px] text-amber-800 leading-relaxed">كودك شغال وتقدر تشوف كل حاجة، بس أول طلب استلام بيفتح بعد الموافقة. لو مستعجل، ابعت من صفحة «محتاج الكود؟» في الموقع.</p>' +
-      '<p class="text-[11px] text-amber-700">Your kitchen is waiting for the operator to approve it. Posting a pickup opens once it is approved.</p>';
+    // العربي بس في الوضع العربي: السطر الإنجليزي كان بيتعرض تحت العربي في أول شاشة بيشوفها المطبخ
+    var isAr2 = (typeof SG_LANG === 'function' && SG_LANG() === 'ar');
+    box.innerHTML = (isAr2
+      ? '<h3 class="text-sm font-extrabold text-amber-900">حسابك مستني موافقة صاحب المنصة</h3>' +
+        '<p class="text-[11px] text-amber-800 leading-relaxed">كودك شغال وتقدر تشوف كل حاجة، بس أول طلب استلام بيفتح بعد الموافقة. لو مستعجل، ابعت من صفحة «محتاج الكود؟» في الموقع.</p>'
+      : '<h3 class="text-sm font-extrabold text-amber-900">Your kitchen is waiting for the operator to approve it</h3>' +
+        '<p class="text-[11px] text-amber-800 leading-relaxed">Your code works and you can see everything, but posting a pickup opens once it is approved. If you are in a hurry, send a request from the "Lost your code?" page.</p>');
     root.insertBefore(box, root.firstChild);
   }
 
