@@ -1880,6 +1880,14 @@ function ownerPageHtml(session) {
   <div class="num"><b>${counts.partners}</b><span>جمعيات</span></div>
   <div class="num"><b>${counts.pendingApps}</b><span>طلبات مستنية</span></div>
  </div>
+ ${counts.kitchens === 0 && counts.partners === 0 ? `<div class="card" style="padding:14px;margin:0 0 6px">
+  <h2 style="margin:0 0 8px">ابدأ من هنا</h2>
+  <div class="note" style="padding:0 0 8px">النظام فاضي لسه. أول مطبخ وأول جمعية هما اللي بيفتحوا الدورة كلها، والخطوات دي بالترتيب:</div>
+  <div class="note" style="padding:0 0 6px"><b>١.</b> ابعت لينك الموقع لمطبخ تعرفه: <span dir="ltr" style="font-family:ui-monospace,monospace">sufragreen.alwaysdata.net</span> — يسجّل نفسه من «سجّل مطبخك من هنا» وياخد كود ٥ أرقام.</div>
+  <div class="note" style="padding:0 0 6px"><b>٢.</b> وافق عليه من «مطابخ مستنية الموافقة» تحت. أول ما توافق، يقدر يبعت أول شحنة.</div>
+  <div class="note" style="padding:0 0 6px"><b>٣.</b> جمعية أو جامع يتقدم من نفس الصفحة الرئيسية (أنا أدمن جمعية)، وتوافق عليه من «طلبات الانضمام المستنية».</div>
+  <div class="note" style="padding:0">المطبخ بيدخل بكوده، بيدوّر على كود الجمعية ويأكده، وبعدها بيبعت الشحنة. كل ده من الموبايل.</div>
+ </div>` : ''}
 
  <h2>فحص النظام</h2>
  <div class="card">${(() => {
