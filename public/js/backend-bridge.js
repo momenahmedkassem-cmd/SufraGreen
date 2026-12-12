@@ -7,6 +7,9 @@
 (function () {
   'use strict';
 
+  // رسالة قصيرة بالعربي أو الإنجليزي حسب لغة الموقع
+  function TT(en, ar) { return (typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? ar : en; }
+
   var api = {
     get: function (path) { return request('GET', path); },
     post: function (path, body) { return request('POST', path, body); }
@@ -150,9 +153,9 @@
     if (e) e.preventDefault();
     if (!needKitchen()) return;
     if (!state.verifiedLeader || !state.donationDesc.trim()) return;
-    if (!state.safetyOk) { showToast('Tick the food-safety declaration first.'); return; }
+    if (!state.safetyOk) { showToast(TT('Tick the food-safety declaration first.', 'علّم على إقرار السلامة الغذائية الأول.')); return; }
     var fighter = defaultFighter();
-    if (!fighter) return showToast('Create a Fighter profile first.');
+    if (!fighter) return showToast(TT('Create a Fighter profile first.', 'سجّل المطبخ الأول.'));
     var w = Number(state.donationWeight) || 5;
     var locText = state.donationLocationText.trim() || fighter.address || fighter.neighborhood;
     var mapHref = buildMapLink(locText, state.donationMapUrl);
@@ -177,7 +180,7 @@
       saveState();
       renderApp();
       openHandoverModal(payload.donation.id);
-      showToast('Shipment & pickup location sent to Leader!');
+      showToast(TT('Shipment & pickup location sent to Leader!', 'الشحنة ومكان الاستلام اتبعتوا للجمعية!'));
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -205,7 +208,7 @@
       state.fighterSubView = 'donate';
       saveState();
       renderApp();
-      showToast('Created! Your Fighter Code is #' + payload.fighter.code);
+      showToast(TT('Created! Your Fighter Code is #', 'تم! كود مطبخك #') + payload.fighter.code);
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -214,7 +217,7 @@
     if (!/^\d{5}$/.test(String(code || ''))) {
       state.sgNeedsGate = true;
       if (typeof window.renderApp === 'function') window.renderApp();
-      showToast('Enter your 5-digit kitchen code to sign in.');
+      showToast(TT('Enter your 5-digit kitchen code to sign in.', 'اكتب كود مطبخك (٥ أرقام) عشان تدخل.'));
       return;
     }
     api.post('/auth/fighter', { code: code }).then(function (payload) {
@@ -224,7 +227,7 @@
       state.fighterSubView = 'donate';
       saveState();
       renderApp();
-      showToast('Active Fighter: #' + code);
+      showToast(TT('Active Fighter: #', 'المطبخ الحالي: #') + code);
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -238,9 +241,9 @@
       state.leaderCodeLogin = '';
       saveState();
       renderApp();
-      showToast('Signed in as ' + (found ? found.name : 'Leader') + ' (#' + code + ')');
+      showToast(TT('Signed in as ', 'دخلت كـ ') + (found ? found.name : 'Leader') + ' (#' + code + ')');
     }).catch(function () {
-      showToast('Invalid or unapproved Leader code.');
+      showToast(TT('Invalid or unapproved Leader code.', 'الكود غلط أو الجمعية لسه ما اتعمدتش.'));
     });
   };
 
@@ -263,7 +266,7 @@
       state.appSubmitted = true;
       saveState();
       renderApp();
-      showToast('Sent to Master Leader Momen Ahmed Kassem!');
+      showToast(TT('Sent to Master Leader Momen Ahmed Kassem!', 'اتبعت لصاحب المنصة، وهنرد عليك في أقرب وقت.'));
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -277,7 +280,7 @@
       // صاحب المنصة بيدخل على لوحة واحدة فيها كل حاجة، مش على تابات متفرقة
       if (payload && payload.isOwner) { window.location.href = '/owner'; return; }
       renderApp();
-      showToast('Welcome, Momen Ahmed Kassem!');
+      showToast(TT('Welcome, Momen Ahmed Kassem!', 'أهلاً بيك يا مؤمن!'));
     }).catch(function () {
       state.adminError = 'Invalid email or password.';
       renderWorkspace();
@@ -290,7 +293,7 @@
       applyPayload(payload);
       saveState();
       renderApp();
-      showToast('Approved ' + (req ? req.name : 'request') + ' — Code #' + payload.leader.code);
+      showToast(TT('Approved ', 'اتعمدت ') + (req ? req.name : 'request') + TT(' — Code #', ' — الكود #') + payload.leader.code);
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -299,7 +302,7 @@
       applyPayload(payload);
       saveState();
       renderApp();
-      showToast('Request rejected.');
+      showToast(TT('Request rejected.', 'الطلب اترفض.'));
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -313,7 +316,7 @@
       closeHandoverModal();
       saveState();
       renderApp();
-      showToast('Pickup confirmed & impact updated!');
+      showToast(TT('Pickup confirmed & impact updated!', 'الاستلام اتأكد والأرقام اتحدّثت!'));
     }).catch(function (err) { showToast(err.message); });
   };
 
@@ -332,7 +335,7 @@
       if (payload.leader.kind === 'charity') state.donationStream = 'fresh';
       if (payload.leader.kind === 'collector') state.donationStream = 'spoiled';
       renderWorkspace();
-      showToast('Leader verified: ' + payload.leader.name);
+      showToast(TT('Leader verified: ', 'الجمعية اتأكدت: ') + payload.leader.name);
     }).catch(function () {
       state.verifiedLeader = null;
       state.leaderCapacity = null;
@@ -345,7 +348,7 @@
   // ومش بنسأل حد غير الأدمن أصلًا
   window.resetDemoData = function () {
     if (sessionRole !== 'admin') {
-      showToast('Sign in as Master Admin to reset the system.');
+      showToast(TT('Sign in as Master Admin to reset the system.', 'ادخل كصاحب المنصة عشان تعمل تصفير للنظام.'));
       return;
     }
     var pass = window.prompt('Reset deletes every kitchen, partner, shipment and message for good, and leaves the system empty.\n\nType your admin password to confirm:');
@@ -362,9 +365,9 @@
       state.appSubmitted = false;
       saveState();
       renderApp();
-      showToast('System reset. Everything starts empty.');
+      showToast(TT('System reset. Everything starts empty.', 'النظام اتصفّر. كل حاجة بقت فاضية.'));
     }).catch(function (err) {
-      showToast(err.status === 403 ? 'Wrong password — the reset was cancelled.' : err.message);
+      showToast(err.status === 403 ? TT('Wrong password — the reset was cancelled.', 'كلمة السر غلط — التصفير اتلغى.') : err.message);
     });
   };
 
@@ -451,7 +454,7 @@
     }).catch(function (err) {
       ready = true;
       renderApp();
-      showToast('Could not reach the server: ' + err.message);
+      showToast(TT('Could not reach the server: ', 'مش قادر أوصل للسيرفر: ') + err.message);
     });
   }
 

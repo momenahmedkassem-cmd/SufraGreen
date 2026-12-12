@@ -373,7 +373,7 @@
     [/^Tomorrow (\d+)-(\d+) (AM|PM)$/, function (full, a, b, half) { return 'بكرة ' + a + '–' + b + ' ' + (half === 'AM' ? 'ص' : 'م'); }],
     [/^From (.+?) \(#(\d+)\) • PIN: (\d+)$/, 'من $1 (#$2) • كود التسليم: $3'],
     [/^\(([A-Za-z +]+)\)$/, function (full, word) {
-      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع',
+      var m = { 'Bakery': 'مخبز', 'Hotel': 'فندق', 'Restaurant': 'مطعم', 'Catering': 'تموين', 'Kitchen': 'مطبخ', 'Edible Meals': 'وجبات صالحة', 'Compost': 'جامع',
         'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Charities': 'جمعيات', 'Charity': 'جمعية', 'Meals + Compost': 'وجبات + بواقي' };
       return m[word] ? '(' + m[word] + ')' : full;
     }],

@@ -57,6 +57,8 @@
     try { return FIGHTER_CATEGORIES[id] ? FIGHTER_CATEGORIES[id].singular : 'Kitchen'; } catch (e) { return 'Kitchen'; }
   }
   function toast(m) { if (typeof showToast === 'function') showToast(m); }
+  // رسالة قصيرة بالعربي أو الإنجليزي حسب لغة الموقع
+  function TT(en, ar) { return (typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? ar : en; }
   function icons() { if (typeof refreshIcons === 'function') refreshIcons(); }
   function num(n) { return Number(n || 0).toLocaleString(); }
   function me() { return (state.fighters || []).find(function (f) { return f.code === state.activeFighterCode; }) || state.fighters[0]; }
@@ -534,13 +536,13 @@
     form.onsubmit = function (e) {
       e.preventDefault();
       var code = (form.code.value || '').replace(/\D/g, '').slice(0, 5);
-      if (code.length !== 5) return toast('The code is 5 digits.');
+      if (code.length !== 5) return toast(TT('The code is 5 digits.', 'الكود ٥ أرقام.'));
       SG.api.post('/auth/fighter', { code: code }).then(function (payload) {
         SG.apply(payload);
         state.activeFighterCode = code;
         if (typeof syncLocationFromActiveFighter === 'function') syncLocationFromActiveFighter();
         renderApp();
-        toast('Signed in · #' + code);
+        toast(TT('Signed in · #', 'دخلت · #') + code);
       }).catch(function (err) { toast(err.message); });
     };
     icons();
@@ -749,15 +751,15 @@
       form.onsubmit = function (e) {
         e.preventDefault();
         var cur = form.current.value, nxt = form.next.value;
-        if (nxt.length < 10) return toast('Use at least 10 characters.');
+        if (nxt.length < 10) return toast(TT('Use at least 10 characters.', 'اكتب ١٠ حروف على الأقل.'));
         SG.api.post('/admin/password', { current: cur, next: nxt })
-          .then(function () { form.reset(); toast('Password changed. Other sessions signed out.'); })
+          .then(function () { form.reset(); toast(TT('Password changed. Other sessions signed out.', 'كلمة السر اتغيرت، وباقي الجلسات اتقفلت.')); })
           .catch(function (err) { toast(err.message); });
       };
     }
     var all = document.getElementById('sgSignOutAll');
     if (all) all.onclick = function () {
-      SG.api.post('/auth/logout-all', {}).then(function () { toast('Signed out everywhere else.'); })
+      SG.api.post('/auth/logout-all', {}).then(function () { toast(TT('Signed out everywhere else.', 'قفلت الجلسات التانية.')); })
         .catch(function (err) { toast(err.message); });
     };
     icons();
@@ -838,7 +840,7 @@
     SG.api.post('/schedules', {
       itemsDesc: f.itemsDesc.value.trim(), weightKg: Number(f.weightKg.value), stream: f.stream.value,
       atHour: Number(f.atHour.value), days: f.days.value, leaderCode: f.leaderCode.value.trim()
-    }).then(function (p) { state.schedules = p.schedules; renderWorkspace(); toast('Standing pickup saved.'); })
+    }).then(function (p) { state.schedules = p.schedules; renderWorkspace(); toast(TT('Standing pickup saved.', 'الاستلام الثابت اتحفظ.')); })
       .catch(function (err) { toast(err.message); });
   };
   window.sgToggleSchedule = function (id) {
@@ -849,7 +851,7 @@
     if (typeof window.confirm === 'function' && !window.confirm('Remove this standing pickup? The daily automatic shipment stops.')) return;
     fetch('/api/schedules/' + encodeURIComponent(id), { method: 'DELETE', credentials: 'same-origin' })
       .then(function (r) { return r.json(); })
-      .then(function (p) { state.schedules = p.schedules || []; renderWorkspace(); toast('Standing pickup removed.'); })
+      .then(function (p) { state.schedules = p.schedules || []; renderWorkspace(); toast(TT('Standing pickup removed.', 'الاستلام الثابت اتشال.')); })
       .catch(function (err) { toast(err.message); });
   };
 
@@ -1120,7 +1122,7 @@
     if (e) e.preventDefault();
     var f = e.target;
     SG.api.post('/capacity', { kg: Number(f.kg.value), note: f.note.value.trim() })
-      .then(function (p) { state.capacity = p.capacity; renderWorkspace(); toast('Daily capacity saved.'); })
+      .then(function (p) { state.capacity = p.capacity; renderWorkspace(); toast(TT('Daily capacity saved.', 'سعة اليوم اتحفظت.')); })
       .catch(function (err) { toast(err.message); });
   };
 
@@ -1694,7 +1696,7 @@
     var eta = sel ? sel.value : WINDOWS[0];
     SG.api.post('/donations/' + encodeURIComponent(id) + '/accept', { eta: eta })
       .then(function () { return SG.refresh(); })
-      .then(function () { toast('Pickup accepted · ' + eta); })
+      .then(function () { toast(TT('Pickup accepted · ', 'الاستلام اتقبل · ') + eta); })
       .catch(function (e) { toast(e.message); });
   };
 
@@ -1703,7 +1705,7 @@
     var reason = inp && inp.value.trim() ? inp.value.trim() : 'No capacity for this pickup';
     SG.api.post('/donations/' + encodeURIComponent(id) + '/decline', { reason: reason })
       .then(function () { return SG.refresh(); })
-      .then(function () { toast('Pickup declined — the kitchen is notified.'); })
+      .then(function () { toast(TT('Pickup declined — the kitchen is notified.', 'الاستلام اترفض — المطبخ هيتبلغ.')); })
       .catch(function (e) { toast(e.message); });
   };
 
@@ -1739,7 +1741,7 @@
   window.sgComplete = function (id) {
     SG.api.post('/donations/' + encodeURIComponent(id) + '/complete', {})
       .then(function () { return SG.refresh(); })
-      .then(function () { toast('Handover completed.'); })
+      .then(function () { toast(TT('Handover completed.', 'التسليم اتأكد.')); })
       .catch(function (e) { toast(e.message); });
   };
 
