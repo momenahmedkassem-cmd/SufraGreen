@@ -28,7 +28,8 @@
     'Sign in to send food': 'سجّل دخول عشان تبعت أكل',
     "Enter your kitchen's 5-digit code. First time here? Create your kitchen below and you get one.": 'اكتب كود مطبخك (٥ أرقام). أول مرة؟ سجّل مطبخك من تحت وهتاخد كود.',
     'Sign in': 'دخول',
-    'No kitchens yet': 'مفيش مطابخ لسه',
+    'No kitchens yet': 'مفيش مطابخ لسه', 'No kitchen yet': 'مفيش مطبخ لسه',
+    'Pickup Requests': 'طلبات الاستلام', 'Reviewed by': 'بيراجعه', 'Reviewed by Master Leader': 'بيراجعه صاحب المنصة',
     'This is a fresh system. A kitchen registers once and gets its own 5-digit code — after that it can send food in three taps.': 'النظام جديد وفاضي. المطبخ بيسجّل مرة واحدة وبياخد كوده، وبعدها بيبعت الأكل في ٣ ضغطات.',
     'Register the first kitchen': 'سجّل أول مطبخ',
     'No partners yet': 'مفيش جمعيات لسه',
@@ -402,6 +403,15 @@
     [/^Incoming Shipments & Locations for #(\d+)$/, 'شحنات ومواقع واردة لكود #$1'],
     [/^Leader Inbox \((\d+)\)$/, 'صندوق الوارد ($1)'],
     [/^Pickup Requests \((\d+)\)$/, 'طلبات الاستلام ($1)'],
+    // "Reviewed by أدمن" — الدور بيتبدّل قبل الترجمة فالنص بيبقى مختلط
+    [/^Reviewed by (.+)$/, 'بيراجعه $1'],
+    // سطر نوع المطبخ في الكارت لما المنطقة فاضية: "Restaurants •"
+    [/^(Bakeries|Hotels|Restaurants|Catering|Kitchens) •$/, function (full, cat) {
+      var m = { 'Bakeries': 'مخابز', 'Hotels': 'فنادق', 'Restaurants': 'مطاعم', 'Catering': 'تموين', 'Kitchens': 'مطابخ' };
+      return (m[cat] || cat) + ' •';
+    }],
+    // جملة المراجعة اللي تحت تنبيه الشريك: " (mail@x) to issue your 5-digit code."
+    [/^\(([^)]+@[^)]+)\) to issue your 5-digit code\.$/, '($1) عشان يديك كود الدخول (٥ أرقام).'],
     [/^Pending Leader Requests \((\d+)\)$/, 'طلبات انضمام معلقة ($1)'],
     [/^Registered Fighters \((\d+)\)$/, 'المطابخ المسجلة ($1)'],
     [/^Approved Leaders \((\d+)\)$/, 'الجمعيات المعتمدة ($1)'],

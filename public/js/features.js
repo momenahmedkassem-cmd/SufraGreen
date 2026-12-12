@@ -367,6 +367,15 @@
         }
       }
     }
+    // عدّاد "الكل (١)" كان بيعد كارت المطبخ المؤقت، فبيقول مطبخ واحد والمطبخ مفيش
+    var realKitchens = (state.fighters || []).filter(function (f) { return f && !f.isPlaceholder; }).length;
+    Array.prototype.forEach.call(root.querySelectorAll('button'), function (b) {
+      if (!/fighterFilter='all'/.test(String(b.getAttribute('onclick') || ''))) return;
+      var t = String(b.textContent || '');
+      if (!/\(\d+\)/.test(t)) return;
+      var fixed = t.replace(/\(\d+\)/, '(' + realKitchens + ')');
+      if (fixed !== t) b.textContent = fixed;
+    });
     // أكواد "Quick codes" الجاهزة في التصميم بتاعت الداتا التجريبية — بتتشال لو مفيش أكواد حقيقية
     var realLeaderCodes = (state.leaders || []).filter(function (l) { return !l.isMaster && /^\d{5}$/.test(String(l.code || '')); });
     // "Quick codes" في التصميم أرقام تجريبية ثابتة — بنستبدلها بأكواد الجمعيات الحقيقية
