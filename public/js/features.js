@@ -59,6 +59,7 @@
   function toast(m) { if (typeof showToast === 'function') showToast(m); }
   // رسالة قصيرة بالعربي أو الإنجليزي حسب لغة الموقع
   function TT(en, ar) { return (typeof SG_LANG === 'function' && SG_LANG() === 'ar') ? ar : en; }
+  function isAr() { return (typeof SG_LANG === 'function' && SG_LANG() === 'ar'); }
   function icons() { if (typeof refreshIcons === 'function') refreshIcons(); }
   function num(n) { return Number(n || 0).toLocaleString(); }
   function me() { return (state.fighters || []).find(function (f) { return f.code === state.activeFighterCode; }) || state.fighters[0]; }
@@ -142,17 +143,21 @@
         '<div class="min-w-0"><div class="text-xs font-bold text-stone-900 truncate">' + esc(r.itemsDesc) + '</div>' +
         '<div class="text-[11px] text-stone-500">' + esc(r.createdAt) + ' • #' + esc(r.id) + '</div></div>' +
         '<div class="shrink-0 flex items-center gap-2">' +
-        (r.proof ? '<a href="' + esc(r.proof) + '" target="_blank" rel="noopener noreferrer" class="text-[10px] font-bold text-emerald-800 underline">Photo</a>' : '') +
-        '<span class="text-xs font-mono font-bold text-emerald-900">' + r.weightKg + ' kg</span></div></div>';
+        (r.proof ? '<a href="' + esc(r.proof) + '" target="_blank" rel="noopener noreferrer" class="text-[10px] font-bold text-emerald-800 underline">' + TT('Photo', 'صورة') + '</a>' : '') +
+        '<span class="text-xs font-mono font-bold text-emerald-900">' + r.weightKg + TT(' kg', ' كجم') + '</span></div></div>';
     }).join('') || '<div class="text-xs text-stone-500 py-3">No completed pickups yet.</div>';
 
     document.getElementById('mainWorkspace').innerHTML =
       '<div class="space-y-6">' + fighterTabs(f, 'impact') +
       '<div class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">' +
-        statCard('Surplus diverted', num(im.kgRescued) + ' kg', 'Fresh ' + num(im.freshKg) + ' kg · Scraps ' + num(im.compostKg) + ' kg') +
+        statCard('Surplus diverted', num(im.kgRescued) + TT(' kg', ' كجم'),
+          isAr() ? ('طازج ' + num(im.freshKg) + ' كجم · بواقي ' + num(im.compostKg) + ' كجم')
+                 : ('Fresh ' + num(im.freshKg) + ' kg · Scraps ' + num(im.compostKg) + ' kg')) +
         statCard('Meals provided', num(im.mealsSaved), 'From fresh surplus') +
-        statCard('CO₂e avoided', num(im.co2Prevented) + ' kg', 'Every kg counts') +
-        statCard('Completed pickups', num(im.completed), num(im.pending) + ' pending · ' + num(im.accepted) + ' accepted') +
+        statCard('CO₂e avoided', num(im.co2Prevented) + TT(' kg', ' كجم'), 'Every kg counts') +
+        statCard('Completed pickups', num(im.completed),
+          isAr() ? (num(im.pending) + ' مستنية · ' + num(im.accepted) + ' مقبولة')
+                 : (num(im.pending) + ' pending · ' + num(im.accepted) + ' accepted')) +
       '</div>' +
       '<div class="grid lg:grid-cols-12 gap-6 items-start">' +
         '<div class="lg:col-span-7 bg-white p-5 rounded-2xl border border-stone-200">' +
@@ -890,9 +895,13 @@
     }).join('');
     var capNote = '';
     if (state.verifiedLeader && state.leaderCapacity && state.leaderCapacity.capacityKgDay > 0) {
-      capNote = state.verifiedLeader.name + ' can still take ' + num(state.leaderCapacity.remainingToday) +
-        ' kg today (' + num(state.leaderCapacity.committedToday) + ' of ' + num(state.leaderCapacity.capacityKgDay) + ' kg committed)' +
-        (state.leaderCapacity.note ? ' · ' + state.leaderCapacity.note : '');
+      capNote = isAr()
+        ? state.verifiedLeader.name + ' لسه يقدر يستلم ' + num(state.leaderCapacity.remainingToday) +
+          ' كجم النهاردة (' + num(state.leaderCapacity.committedToday) + ' من ' + num(state.leaderCapacity.capacityKgDay) + ' كجم محجوزين)' +
+          (state.leaderCapacity.note ? ' · ' + state.leaderCapacity.note : '')
+        : state.verifiedLeader.name + ' can still take ' + num(state.leaderCapacity.remainingToday) +
+          ' kg today (' + num(state.leaderCapacity.committedToday) + ' of ' + num(state.leaderCapacity.capacityKgDay) + ' kg committed)' +
+          (state.leaderCapacity.note ? ' · ' + state.leaderCapacity.note : '');
     }
 
     var box = document.createElement('div');
