@@ -1675,8 +1675,23 @@
         }).join('');
       }
       var rewards = rw.rewards || [];
+      // مفيش مكافآت لسه: نقول للمطبخ إن النقاط بتتحسب، بدل ما يشوف الرصيد وبعده فراغ
+      if (!rewards.length) {
+        html += '<div class="text-[11px] text-stone-500 pt-2">' + (ar
+          ? 'مفيش مكافآت متاحة لسه. نقاطك بتتحسب وبتزيد، وأول ما صاحب المنصة يضيف مكافآت هتلاقيها هنا.'
+          : 'No rewards yet. Your points keep counting, and rewards appear here once the operator adds them.') + '</div>';
+      }
       if (rewards.length) {
+        // أقرب مكافأة لسه مش واصلة للرصيد: نقول كام نقطة ناقصة
+        var realRewards = rewards.filter(function (w) { return !w.isDemo; });
+        var cheapest = realRewards.length ? Math.min.apply(null, realRewards.map(function (w) { return Number(w.cost) || 0; })) : null;
+        var short = (cheapest !== null && Number(p.balance || 0) < cheapest) ? (cheapest - Number(p.balance || 0)) : null;
         html += '<div class="text-[11px] font-bold text-stone-700 pt-2">' + (ar ? 'مكافآت' : 'Rewards') + '</div>';
+        if (short) {
+          html += '<div class="text-[11px] text-stone-500">' + (ar
+            ? 'فاضل ' + short + ' نقطة على أرخص مكافأة.'
+            : short + ' points to go before the cheapest reward.') + '</div>';
+        }
         html += rewards.map(function (w) {
           var affordable = Number(p.balance || 0) >= w.cost;
           var demo = w.isDemo;
