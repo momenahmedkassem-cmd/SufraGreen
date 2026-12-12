@@ -63,12 +63,22 @@ const DIETARY = ['halal', 'vegetarian', 'vegan'];
 const MAX_USE_BY_DAYS = 7;
 // السكريبت المشترك للصفحات اللي بتتفتح لوحدها (ورقة المشوار والإيصال): بتقرأ نفس
 // مفتاح اللغة بتاع التطبيق (sg_lang) أو ?lang=، وبتحوّل النصوص من data-ar.
-const PAGE_LANG_SCRIPT = '<script>(function(){var lang=\'en\';try{lang=localStorage.getItem(\'sg_lang\')===\'ar\'?\'ar\':\'en\';}catch(e){}' +
+// العربي هو الافتراضي زي التطبيق: الصفحات دي كانت بتفتح إنجليزي لأي حد لسه ما اختارش لغة
+// العربي هو الافتراضي زي التطبيق: الصفحات دي كانت بتفتح إنجليزي لأي حد لسه ما اختارش لغة.
+// (الشرطة المائلة مضاعفة لأن دي سلسلة جافاسكريبت بتتطبع في الصفحة.)
+const PAGE_LANG_SCRIPT = '<script>(function(){var lang=\'ar\';try{lang=localStorage.getItem(\'sg_lang\')===\'en\'?\'en\':\'ar\';}catch(e){}' +
   'var q=location.search;if(q.indexOf(\'lang=ar\')>-1)lang=\'ar\';else if(q.indexOf(\'lang=en\')>-1)lang=\'en\';' +
   'if(lang!==\'ar\')return;var h=document.documentElement;h.lang=\'ar\';h.dir=\'rtl\';' +
   'var els=document.querySelectorAll(\'[data-ar]\');for(var i=0;i<els.length;i++){els[i].textContent=els[i].getAttribute(\'data-ar\');}' +
+  'var MO={Jan:\'يناير\',Feb:\'فبراير\',Mar:\'مارس\',Apr:\'أبريل\',May:\'مايو\',Jun:\'يونيو\',Jul:\'يوليو\',Aug:\'أغسطس\',Sep:\'سبتمبر\',Oct:\'أكتوبر\',Nov:\'نوفمبر\',Dec:\'ديسمبر\'};' +
+  'var DY={Saturday:\'السبت\',Sunday:\'الأحد\',Monday:\'الاتنين\',Tuesday:\'التلات\',Wednesday:\'الأربع\',Thursday:\'الخميس\',Friday:\'الجمعة\'};' +
   'var tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT),tn;' +
-  'while((tn=tw.nextNode())){if(tn.nodeValue.indexOf(\' kg\')>-1)tn.nodeValue=tn.nodeValue.replace(/ kg/g,\' كجم\');}' +
+  'while((tn=tw.nextNode())){var v=tn.nodeValue;if(!v||!/[A-Za-z]/.test(v))continue;' +
+  'v=v.replace(/ kg/g,\' كجم\');' +
+  'v=v.replace(/\\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\b/g,function(m){return MO[m]||m;});' +
+  'v=v.replace(/\\b(Saturday|Sunday|Monday|Tuesday|Wednesday|Thursday|Friday)\\b/g,function(m){return DY[m]||m;});' +
+  'v=v.replace(/(\\d{1,2}:\\d{2})\\s*AM/g,\'$1 ص\').replace(/(\\d{1,2}:\\d{2})\\s*PM/g,\'$1 م\');' +
+  'if(v!==tn.nodeValue)tn.nodeValue=v;}' +
   '})();</script>';
 
 function parseTags(raw) {
@@ -2570,7 +2580,7 @@ function receiptHtml(f, month, rows, freshKg, compKg) {
       <div class="card"><b>${meals}</b><span data-ar="وجبات اتوفّرت">Meals provided</span></div>
       <div class="card"><b>${co2} kg</b><span data-ar="انبعاثات CO₂e اتجنّبت">CO₂e avoided</span></div>
     </div>
-    <p style="font-size:12px;margin:0 0 14px;color:#1c1917" data-ar="نقاطك الشهر ده: +${ptsEarned} · اتصرف ${ptsSpent} · الرصيد الحالي ${ptsBalance} نقطة">Your points this month: +${ptsEarned} · spent ${ptsSpent} · current balance ${ptsBalance}</p>
+    <p style="font-size:12px;margin:0 0 14px;color:#1c1917" data-ar="نقاطك الشهر ده: اتكسبت ${ptsEarned} · اتصرف ${ptsSpent} · الرصيد الحالي ${ptsBalance} نقطة">Your points this month: +${ptsEarned} · spent ${ptsSpent} · current balance ${ptsBalance}</p>
     <table><thead><tr><th data-ar="الشحنة">Shipment</th><th data-ar="التاريخ">Date</th><th data-ar="النوع">Stream</th><th data-ar="الأكل">Items</th><th class="r" data-ar="الوزن">Weight</th></tr></thead><tbody>
       ${rows.length ? rows.map(line).join('') : '<tr><td colspan="5" style="color:#a8a29e" data-ar="مفيش استلامات كاملة الشهر ده.">No completed pickups in this month.</td></tr>'}
     </tbody></table>
