@@ -1225,6 +1225,35 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)) });
   }
 
+  // مسح مطبخ — صاحب المنصة بس، وبكود المطبخ كتأكيد. مبيتمسحش أي تاريخ:
+  // لو المطبخ له شحنات أو قسايم أو نقاط، الطلب بيترفض وبيقول السبب.
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'fighters' && parts[3] === 'delete') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(parts[2]);
+    need(!!f, 'That kitchen is gone.', 404);
+    const body = await readBody(req, 8 * 1024);
+    const typed = String((body && body.confirm) || '').trim();
+    need(typed === f.code, 'اكتب كود المطبخ #' + f.code + ' عشان نأكد المسح.', 400);
+    const hist = {
+      shipments: db.prepare('SELECT COUNT(*) c FROM donations WHERE fighter_id = ?').get(f.id).c,
+      schedules: db.prepare('SELECT COUNT(*) c FROM schedules WHERE fighter_id = ?').get(f.id).c,
+      vouchers: db.prepare('SELECT COUNT(*) c FROM vouchers WHERE fighter_id = ?').get(f.id).c,
+      points: db.prepare('SELECT COUNT(*) c FROM points_ledger WHERE fighter_id = ?').get(f.id).c
+    };
+    need(hist.shipments + hist.schedules + hist.vouchers + hist.points === 0,
+      'المطبخ ده له تاريخ في النظام (شحنات: ' + hist.shipments + ' · قسايم: ' + hist.vouchers +
+      ' · حركات نقاط: ' + hist.points + '). المسح هيمسح التاريخ ده معاه، فمش بنمسحه.', 409);
+    tx(() => {
+      db.prepare("DELETE FROM notifications WHERE audience = 'fighter' AND ref_id = ?").run(f.id);
+      db.prepare("DELETE FROM push_subscriptions WHERE owner_kind = 'fighter' AND owner_id = ?").run(f.id);
+      db.prepare("DELETE FROM sessions WHERE role = 'fighter' AND ref_id = ?").run(f.id);
+      db.prepare('DELETE FROM fighters WHERE id = ?').run(f.id);
+      audit('owner:' + session.ref_id, 'fighter.deleted', 'fighter', f.id);
+    });
+    return json(res, 200, { ok: true, deleted: f.id, code: f.code });
+  }
+
   // إلغاء شحنة — صاحب المنصة بس. للشحنات الواقفة اللي محدش بيتحرك فيها.
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'shipments' && parts[3] === 'cancel') {
     need(!!session, 'Sign in first.', 401);
@@ -1777,14 +1806,19 @@ function ownerPageHtml(session) {
     const kind = fighterKind(k);
     return `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b><span dir="auto">#${k.code} · ${kindAr[kind]} · ${escapeHtml(k.neighborhood || '')}${k.address ? ' · ' + escapeHtml(k.address) : ''}${k.email ? ' · ' + escapeHtml(k.email) : ''}</span></div>` +
       `<span class="acts"><em>${Math.round(k.total_kg)} كجم</em>` +
-      `<button class="act" data-act="k-edit-open" data-id="${escapeHtml(k.id)}">تعديل</button></span></div>` +
+      `<button class="act" data-act="k-edit-open" data-id="${escapeHtml(k.id)}">تعديل</button>` +
+      `<button class="act warn" data-act="k-del-open" data-id="${escapeHtml(k.id)}">امسح</button></span></div>` +
       `<div class="edit hidden" id="k-${escapeHtml(k.id)}">` +
         `<input class="k-name" dir="auto" value="${escapeHtml(k.name)}" placeholder="اسم المطبخ">` +
         `<select class="k-kind">${FIGHTER_KINDS.map((x) => `<option value="${x}"${x === kind ? ' selected' : ''}>${FIGHTER_KIND_AR[x]}</option>`).join('')}</select>` +
         `<input class="k-area" dir="auto" value="${escapeHtml(k.neighborhood || '')}" placeholder="المنطقة">` +
         `<input class="k-address" dir="auto" value="${escapeHtml(k.address || '')}" placeholder="العنوان">` +
         `<input class="k-email" dir="auto" type="email" inputmode="email" value="${escapeHtml(k.email || '')}" placeholder="الإيميل (اختياري)">` +
-        `<button class="act ok" data-act="k-save" data-id="${escapeHtml(k.id)}">احفظ التعديل</button></div>`;
+        `<button class="act ok" data-act="k-save" data-id="${escapeHtml(k.id)}">احفظ التعديل</button></div>` +
+      `<div class="edit hidden" id="kd-${escapeHtml(k.id)}">` +
+        `<div class="note">المسح بيشيل حساب المطبخ وكوده من النظام. مفيش شحنة ولا نقطة بتتمسح: لو المطبخ له شحنات أو قسايم أو نقاط مسجلة، المسح بيترفض وبيقولك السبب.</div>` +
+        `<input class="k-confirm" dir="ltr" inputmode="numeric" placeholder="اكتب كود المطبخ #${escapeHtml(k.code)} للتأكيد">` +
+        `<button class="act warn" data-act="k-del" data-id="${escapeHtml(k.id)}">امسح المطبخ خلاص</button></div>`;
   }).join('') || '<p class="muted">مفيش مطابخ لسه.</p>';
 
   return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
@@ -2076,6 +2110,16 @@ function ownerPageHtml(session) {
     if (!btn) return;
     var act = btn.getAttribute('data-act');
     var id = btn.getAttribute('data-id');
+    if (act === 'k-del-open') { var dbx = document.getElementById('kd-' + id); if (dbx) dbx.classList.toggle('hidden'); return; }
+    if (act === 'k-del') {
+      var dbox = document.getElementById('kd-' + id);
+      post('/api/admin/fighters/' + encodeURIComponent(id) + '/delete', { confirm: dbox.querySelector('.k-confirm').value.trim() })
+        .then(function (r) {
+          toast(r.status === 200 ? 'اتمسح' : ((r.body && r.body.error) || 'مش عارف أمسح'));
+          if (r.status === 200) setTimeout(function () { location.reload(); }, 700);
+        });
+      return;
+    }
     if (act === 'k-edit-open') { var kb = document.getElementById('k-' + id); if (kb) kb.classList.toggle('hidden'); return; }
     if (act === 'k-save') {
       var kbox = document.getElementById('k-' + id);
