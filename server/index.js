@@ -43,8 +43,11 @@ const LABELS = { charity: 'Edible Meals', compost: 'Scraps', both: 'Meals + Scra
 const PARTNER_KINDS = ['charity', 'collector'];
 const PARTNER_KIND_LABELS = { charity: 'Charity', collector: 'Collector' };
 // نوع المتبرع: مطبخ أو مخبز أو فندق — دور واحد بأنواع.
-const FIGHTER_KINDS = ['kitchen', 'bakery', 'hotel'];
-const FIGHTER_KIND_LABELS = { kitchen: 'Kitchen', bakery: 'Bakery', hotel: 'Hotel' };
+// الأنواع اللي فورم التسجيل بيعرضها. قبل كده السيرفر كان يعرف تلاتة بس،
+// فالمطعم والتموين كانوا بيتخزنوا 'kitchen' واختيار صاحب المطبخ بيضيع.
+const FIGHTER_KINDS = ['kitchen', 'bakery', 'hotel', 'restaurant', 'catering'];
+const FIGHTER_KIND_LABELS = { kitchen: 'Kitchen', bakery: 'Bakery', hotel: 'Hotel', restaurant: 'Restaurant', catering: 'Catering' };
+const FIGHTER_KIND_AR = { kitchen: 'مطبخ', bakery: 'مخبز', hotel: 'فندق', restaurant: 'مطعم', catering: 'تموين' };
 function partnerKind(row) {
   if (row && PARTNER_KINDS.includes(row.kind)) return row.kind;
   return row && row.specialty === 'compost' ? 'collector' : 'charity';
@@ -1203,6 +1206,25 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)) });
   }
 
+  // تعديل بيانات مطبخ — صاحب المنصة بس. الكود والحالة والأرقام مبتتغيرش من هنا.
+  if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'fighters' && parts[3] === 'update') {
+    need(!!session, 'Sign in first.', 401);
+    needOwner(session);
+    const f = db.prepare('SELECT * FROM fighters WHERE id = ?').get(parts[2]);
+    need(!!f, 'That kitchen is gone.', 404);
+    const body = await readBody(req, 8 * 1024);
+    const name = str(body.name, 120);
+    need(!!name, 'The kitchen needs a name.', 400);
+    const kind = FIGHTER_KINDS.includes(body.kind) ? body.kind : fighterKind(f);
+    const emailRaw = String((body.email == null ? '' : body.email)).trim();
+    const email = cleanEmail(emailRaw);
+    need(!emailRaw || !!email, 'That email does not look right.', 400);
+    db.prepare(`UPDATE fighters SET name = ?, kind = ?, category = ?, neighborhood = ?, address = ?, email = ? WHERE id = ?`)
+      .run(name, kind, kind, str(body.neighborhood, 80) || null, str(body.address, 200) || null, email, f.id);
+    audit('owner:' + session.ref_id, 'fighter.updated', 'fighter', f.id);
+    return json(res, 200, { ok: true, fighter: fighterOut(db.prepare('SELECT * FROM fighters WHERE id = ?').get(f.id)) });
+  }
+
   // إلغاء شحنة — صاحب المنصة بس. للشحنات الواقفة اللي محدش بيتحرك فيها.
   if (method === 'POST' && parts[0] === 'admin' && parts[1] === 'shipments' && parts[3] === 'cancel') {
     need(!!session, 'Sign in first.', 401);
@@ -1679,7 +1701,7 @@ async function api(req, res, url) {
 // محمية على السيرفر: صاحب الحساب بس (is_master)، مش أي أدمن.
 function ownerPageHtml(session) {
   const me = db.prepare('SELECT * FROM leaders WHERE id = ?').get(session.ref_id) || {};
-  const kitchens = db.prepare(`SELECT f.id, f.code, f.name, f.kind, f.category, f.neighborhood, f.total_kg
+  const kitchens = db.prepare(`SELECT f.id, f.code, f.name, f.kind, f.category, f.neighborhood, f.address, f.email, f.total_kg
     FROM fighters f ORDER BY f.total_kg DESC`).all();
   const pendingKitchens = db.prepare("SELECT * FROM fighters WHERE COALESCE(status, 'approved') <> 'approved' ORDER BY created_at ASC").all();
   const partners = db.prepare('SELECT * FROM leaders WHERE is_master = 0 AND is_admin = 0 ORDER BY status, created_at DESC').all();
@@ -1752,8 +1774,17 @@ function ownerPageHtml(session) {
     `</div>`).join('') || '<p class="muted">مفيش قسايم صادرة.</p>';
   const userRows = users.map((u) => `<div class="row"><div><b dir="auto">${escapeHtml(u.name)}</b><span dir="auto">${escapeHtml(u.email || '')}${u.is_master ? ' · صاحب المنصة' : ''}</span></div><em>${u.is_master ? '—' : 'أدمن'}</em></div>`).join('') || '<p class="muted">مفيش مستخدمين تانيين.</p>';
   const kitchenRows = kitchens.map((k) => {
-    const kind = k.kind && kindAr[k.kind] ? k.kind : (k.category === 'bakery' || k.category === 'hotel' ? k.category : 'kitchen');
-    return `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b><span dir="auto">#${k.code} · ${kindAr[kind]} · ${escapeHtml(k.neighborhood || '')}</span></div><em>${Math.round(k.total_kg)} كجم</em></div>`;
+    const kind = fighterKind(k);
+    return `<div class="row"><div><b dir="auto">${escapeHtml(k.name)}</b><span dir="auto">#${k.code} · ${kindAr[kind]} · ${escapeHtml(k.neighborhood || '')}${k.address ? ' · ' + escapeHtml(k.address) : ''}${k.email ? ' · ' + escapeHtml(k.email) : ''}</span></div>` +
+      `<span class="acts"><em>${Math.round(k.total_kg)} كجم</em>` +
+      `<button class="act" data-act="k-edit-open" data-id="${escapeHtml(k.id)}">تعديل</button></span></div>` +
+      `<div class="edit hidden" id="k-${escapeHtml(k.id)}">` +
+        `<input class="k-name" dir="auto" value="${escapeHtml(k.name)}" placeholder="اسم المطبخ">` +
+        `<select class="k-kind">${FIGHTER_KINDS.map((x) => `<option value="${x}"${x === kind ? ' selected' : ''}>${FIGHTER_KIND_AR[x]}</option>`).join('')}</select>` +
+        `<input class="k-area" dir="auto" value="${escapeHtml(k.neighborhood || '')}" placeholder="المنطقة">` +
+        `<input class="k-address" dir="auto" value="${escapeHtml(k.address || '')}" placeholder="العنوان">` +
+        `<input class="k-email" dir="auto" type="email" inputmode="email" value="${escapeHtml(k.email || '')}" placeholder="الإيميل (اختياري)">` +
+        `<button class="act ok" data-act="k-save" data-id="${escapeHtml(k.id)}">احفظ التعديل</button></div>`;
   }).join('') || '<p class="muted">مفيش مطابخ لسه.</p>';
 
   return `<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
@@ -2045,6 +2076,21 @@ function ownerPageHtml(session) {
     if (!btn) return;
     var act = btn.getAttribute('data-act');
     var id = btn.getAttribute('data-id');
+    if (act === 'k-edit-open') { var kb = document.getElementById('k-' + id); if (kb) kb.classList.toggle('hidden'); return; }
+    if (act === 'k-save') {
+      var kbox = document.getElementById('k-' + id);
+      post('/api/admin/fighters/' + encodeURIComponent(id) + '/update', {
+        name: kbox.querySelector('.k-name').value.trim(),
+        kind: kbox.querySelector('.k-kind').value,
+        neighborhood: kbox.querySelector('.k-area').value.trim(),
+        address: kbox.querySelector('.k-address').value.trim(),
+        email: kbox.querySelector('.k-email').value.trim()
+      }).then(function (r) {
+        toast(r.status === 200 ? 'اتحفظ' : ((r.body && r.body.error) || 'مش عارف أحفظ'));
+        if (r.status === 200) setTimeout(function () { location.reload(); }, 500);
+      });
+      return;
+    }
     if (act === 'rw-edit-open') { var b = document.getElementById('rw-' + id); if (b) b.classList.toggle('hidden'); return; }
     if (act === 'rw-save') {
       var box = document.getElementById('rw-' + id);
@@ -2300,7 +2346,7 @@ function runSheetHtml(leader, rows) {
       <div class="num">${i + 1}</div>
       <div class="body">
         <div class="title">${escapeHtml(r.items_desc)} <span>${r.weight_kg} kg</span></div>
-        <div class="meta"><span data-ar="من">From</span> <b dir="auto">${escapeHtml(r.fighter_name)}</b> · #${r.fighter_code} · <span data-ar="${FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })] === 'Bakery' ? 'مخبز' : FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })] === 'Hotel' ? 'فندق' : 'مطبخ'}">${escapeHtml(FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })])}</span></div>
+        <div class="meta"><span data-ar="من">From</span> <b dir="auto">${escapeHtml(r.fighter_name)}</b> · #${r.fighter_code} · <span data-ar="${FIGHTER_KIND_AR[fighterKind({ category: r.fighter_category })] || 'مطبخ'}">${escapeHtml(FIGHTER_KIND_LABELS[fighterKind({ category: r.fighter_category })])}</span></div>
         <div class="meta">📍 ${escapeHtml(r.pickup_location || 'Cairo')}</div>
         <div class="meta"><span data-ar="معاد الاستلام:">Window:</span> <b>${escapeHtml(r.eta || '—')}</b> · <span data-ar="يُستهلك قبل:">Use by:</span> <b>${r.use_by ? displayDate(r.use_by) : '—'}</b> · <span data-ar="كود التسليم">PIN</span> <span class="pin">${escapeHtml(r.pin)}</span></div>
         ${r.notes ? `<div class="meta dim"><span data-ar="ملحوظة:">Note:</span> ${escapeHtml(r.notes)}</div>` : ''}
@@ -2365,7 +2411,7 @@ function publicImpactHtml() {
   // الرقم والشرطة في span لوحده باتجاه LTR، وإلا العربي بيقلبهم ويطلعوا ".1"
   const impactKind = (cat) => {
     const k = fighterKind({ category: cat });
-    return { en: FIGHTER_KIND_LABELS[k] || 'Kitchen', ar: k === 'bakery' ? 'مخبز' : k === 'hotel' ? 'فندق' : 'مطبخ' };
+    return { en: FIGHTER_KIND_LABELS[k] || 'Kitchen', ar: FIGHTER_KIND_AR[k] || 'مطبخ' };
   };
   const topRows = top.map((r, i) => {
     const kk = impactKind(r.fighter_category);
